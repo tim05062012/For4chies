@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.venv*/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Build outputs
+dist/
+release/
+engine-dist/
+*.tsbuildinfo
+
+# Local runtime / models / test data
+.dev-data/
+.dev-data-*/
+.engine-cache/
+.models/
+engine/models/*
+!engine/models/.gitkeep
+samples/
+exports/
+tests/tmp/
+playwright-report/
+test-results/
+
+# Logs / env
+*.log
+.env
+.env.local
+Thumbs.db
+.DS_Store

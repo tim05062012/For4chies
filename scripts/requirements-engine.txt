@@ -1,0 +1,23 @@
+# For4chies engine dependencies (CPU build, Windows x64)
+# Torch itself is installed separately from https://download.pytorch.org/whl/cpu
+numpy>=2.2.6,<2.4
+scipy
+soundfile
+librosa>=0.11.0
+soxr
+onnxruntime>=1.18.0
+mutagen>=1.47.0
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9
+requests>=2.32.0
+demucs==4.1.0
+safetensors
+huggingface_hub
+pyyaml
+beat-this==1.1.0
+faster-whisper==1.2.1
+ctranslate2>=4.5.0
+av
+pretty_midi>=0.2.9
+pydub>=0.23.1

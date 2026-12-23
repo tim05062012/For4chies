@@ -1,0 +1,156 @@
+name: Release
+
+# Builds the complete Windows x64 installer (with the offline Python engine,
+# FFmpeg, HTDemucs, Beat This, lv-chordia and the built UI) and publishes it
+# together with latest.yml so installed copies auto-update via electron-updater.
+#
+# Usage: Actions -> Release -> Run workflow -> enter version (e.g. 1.0.1).
+# Every new version becomes the "latest" GitHub Release; existing installations
+# check it on startup and every 4 hours.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия релиза (без v), например 1.0.1'
+        required: true
+        default: '1.0.0'
+      prerelease:
+        description: 'Опубликовать как prerelease (не попадёт в автообновление)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve version and ensure git
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.version }}".Trim().TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') {
+            throw "Некорректная версия: $version"
+          }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_TAG=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          npm version $version --no-git-tag-version --allow-same-version | Out-Host
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Ensure Electron binary
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "node_modules/electron/dist/electron.exe")) {
+            node node_modules/electron/install.js
+          }
+
+      - name: Download open-source model weights
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check requests
+          python scripts/fetch_models.py
+        env:
+          PYTHONUTF8: '1'
+
+      - name: Build renderer
+        run: npm run build:renderer
+
+      - name: Build self-contained engine
+        shell: pwsh
+        run: |
+          python scripts/build_engine.py --clean
+        env:
+          PYTHONUTF8: '1'
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Verify release artifacts
+        shell: pwsh
+        run: |
+          $exe = "release/For4chies-Setup-$env:RELEASE_VERSION.exe"
+          foreach ($f in @($exe, "$exe.blockmap", "release/latest.yml")) {
+            if (-not (Test-Path $f)) { throw "Не найден артефакт: $f" }
+            $mb = [math]::Round((Get-Item $f).Length / 1MB, 1)
+            Write-Host "$f — $mb MB"
+          }
+          Get-Content release/latest.yml
+
+      - name: Prepare release notes
+        shell: pwsh
+        run: |
+          $notesFile = "docs/release-notes/$env:RELEASE_TAG.md"
+          if (-not (Test-Path $notesFile)) {
+            $notesFile = "docs/release-notes/template.md"
+          }
+          $notes = (Get-Content $notesFile -Raw -Encoding utf8).Replace('{{VERSION}}', $env:RELEASE_VERSION)
+          $notesFile = "release/RELEASE_NOTES.md"
+          $notes | Out-File -FilePath $notesFile -Encoding utf8
+          "NOTES_FILE=$notesFile" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $exe = "release/For4chies-Setup-$env:RELEASE_VERSION.exe"
+          $assets = @($exe, "$exe.blockmap", "release/latest.yml")
+          $isPre = "${{ inputs.prerelease }}" -eq "true"
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          if ($exists) {
+            if ($isPre) {
+              gh release upload $tag @assets --clobber
+              gh release edit $tag --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --prerelease
+            } else {
+              gh release upload $tag @assets --clobber
+              gh release edit $tag --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --latest
+            }
+          } else {
+            if ($isPre) {
+              gh release create $tag @assets --target $env:GITHUB_SHA --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --prerelease
+            } else {
+              gh release create $tag @assets --target $env:GITHUB_SHA --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --latest
+            }
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Не удалось опубликовать релиз $tag" }
+
+      - name: Summary
+        shell: pwsh
+        run: |
+          @"
+          ## For4chies $env:RELEASE_VERSION опубликован
+          - Релиз: https://github.com/${{ github.repository }}/releases/tag/$env:RELEASE_TAG
+          - Установщик: ``For4chies-Setup-$env:RELEASE_VERSION.exe``
+          - Автообновление: ``latest.yml`` загружен; установленные версии подхватят обновление при следующей проверке.
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
