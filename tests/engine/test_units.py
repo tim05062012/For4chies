@@ -1,4 +1,7 @@
+import shutil
 from pathlib import Path
+
+import pytest
 
 from f4c.audio import compute_peaks, convert_to_wav, encode_audio, mix_wav_files, probe_metadata, wav_stats
 from f4c.chords import clean_chords, format_chord_label, key_display, transpose_chord_label
@@ -69,6 +72,8 @@ def test_filenames():
 
 
 def test_audio_helpers(synthetic_wav: Path, tmp_path: Path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not available in PATH")
     root = Path(__file__).resolve().parents[2]
     engine_dir = root / "engine"
     cfg = AppConfig(data_dir=tmp_path / "data", engine_dir=engine_dir, ffmpeg=resolve_ffmpeg(engine_dir), dev=True)
