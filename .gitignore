@@ -31,3 +31,4 @@ test-results/
 .env.local
 Thumbs.db
 .DS_Store
+.demo-song-data/

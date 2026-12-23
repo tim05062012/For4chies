@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Generates the screenshots used in docs/ and README.md.
  * Requires the Vite dev server (npm run dev:renderer) and tests/tmp/demo-data.
  */
@@ -35,7 +35,7 @@ const fs = require('fs');
   await page.waitForSelector('.studio', { timeout: 30000 });
   await page.waitForFunction(() => window.__for4chiesEngine?.state?.ready, { timeout: 30000 });
   await page.waitForTimeout(700);
-  await page.evaluate(() => window.__for4chiesEngine.seek(58, false));
+  await page.evaluate(() => window.__for4chiesEngine.seek(34.5, false));
   await page.waitForTimeout(350);
   await page.locator('.transport-play').click();
   await page.waitForTimeout(1700);
@@ -46,7 +46,7 @@ const fs = require('fs');
   // lyrics tab with active line
   await page.locator('.inspector-tab').nth(1).click();
   await page.waitForTimeout(500);
-  await page.evaluate(() => window.__for4chiesEngine.seek(50.2, false));
+  await page.evaluate(() => window.__for4chiesEngine.seek(34.2, false));
   await page.waitForTimeout(300);
   await page.locator('.transport-play').click();
   await page.waitForTimeout(1800);
@@ -79,3 +79,4 @@ const fs = require('fs');
   console.error('SCREENSHOTS FAILED:', err);
   process.exit(1);
 });
+
