@@ -97,6 +97,10 @@ For4chies разделяет любой трек на **вокал, ударны
 | --- | --- | --- | --- |
 | ![Android библиотека](docs/screenshots/android-library.png) | ![Android стемы](docs/screenshots/android-stems.png) | ![Android аккорды](docs/screenshots/android-chords.png) | ![Android текст](docs/screenshots/android-lyrics.png) |
 
+| Настройки и модели | Автообновление APK |
+| --- | --- |
+| ![Android настройки](docs/screenshots/android-settings.png) | ![Android автообновление](docs/screenshots/android-updater.png) |
+
 ### Сборка Android APK из исходников
 
 Нужны: Node.js 22+, JDK 21, Android SDK (platform `android-37.0`, build-tools `36.0.0`). Для пересборки нативных библиотек whisper.cpp — Android NDK 30 и CMake из SDK.

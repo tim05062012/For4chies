@@ -42,7 +42,21 @@ Show roots → Downloads → audio file.
    SoundTouch worklet active, transposition A→A# / key A→A#, active lyric line highlighting, WAV mix 26 MB +
    stems ZIP 65 MB exported to Downloads.
 4. **Settings & updater** — mobile copy/sizes, GitHub latest-release check (`not-available` for current version,
-   `available`/`downloading`/`downloaded` for a newer release), APK download and package-installer hand-off.
+   `available`/`downloading`/`downloaded` for a newer release).
+5. **Full auto-update E2E (1.0.1 → 1.0.2)** — installed 1.0.1 checks GitHub, UI progresses
+   `Проверка → Загрузка обновления · N% → Обновление v1.0.2 готово`; «Перезапустить и обновить» opens the system
+   package installer (`PackageInstallerActivity`), `Update` installs 1.0.2 (versionCode 10002) over 1.0.1, and the
+   updated app launches with the existing library, models and downloads intact. A second check reports
+   «У вас последняя версия».
+
+   The CI `android` job runs on Node.js 24 (`@capacitor/cli` 9 requires >= 24; Node 22 makes `cap sync` exit with
+   `[fatal]` while Gradle keeps building an APK without web assets) and verifies the APK contains
+   `assets/capacitor.plugins.json`, `assets/public/index.html`, the JS bundle and the whisper/ONNX native libs.
+
+   Note: Capacitor's `BridgeWebViewClient.onPageStarted` calls `bridge.reset()`, which clears native plugin event
+   listeners; on a fast local page load this raced with the first `addListener` in `setupMobileBridge`. The app now
+   re-registers the `updaterStatus` listener after startup/on resume and polls `getUpdaterStatus` while a check or
+   download is active, so the settings UI always reflects progress.
 
 ## Known limitations
 
