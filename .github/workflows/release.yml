@@ -134,7 +134,7 @@ jobs:
               gh release edit $tag --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --prerelease
             } else {
               gh release upload $tag @assets --clobber
-              gh release edit $tag --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --latest
+              gh release edit $tag --title "For4chies $env:RELEASE_VERSION" --notes-file $env:NOTES_FILE --prerelease=false --latest
             }
           } else {
             if ($isPre) {
@@ -163,10 +163,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # @capacitor/cli 9.x requires Node.js >= 24 (it exits with a fatal error on older versions),
+      # so this job must not run on Node 22.
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '24'
           cache: npm
 
       - name: Setup Java 21
@@ -216,15 +218,41 @@ jobs:
         shell: pwsh
         run: |
           npm run android:sync
+          if ($LASTEXITCODE -ne 0) { throw "android:sync завершился с ошибкой: $LASTEXITCODE" }
           Push-Location android
           .\gradlew.bat assembleRelease --no-daemon
-          if ($LASTEXITCODE -ne 0) { throw "Gradle сборка завершилась с ошибкой: $LASTEXITCODE" }
+          $gradleCode = $LASTEXITCODE
           Pop-Location
+          if ($gradleCode -ne 0) { throw "Gradle сборка завершилась с ошибкой: $gradleCode" }
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item android/app/build/outputs/apk/release/app-release.apk "release/For4chies-Android-$env:RELEASE_VERSION.apk" -Force
           $apk = "release/For4chies-Android-$env:RELEASE_VERSION.apk"
+          Copy-Item android/app/build/outputs/apk/release/app-release.apk $apk -Force
+          # Guard against a silently skipped `cap sync` (that produced an APK without the web UI once).
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $apk))
+          try {
+            $names = @($zip.Entries | ForEach-Object { $_.FullName })
+          } finally {
+            $zip.Dispose()
+          }
+          $required = @(
+            'assets/capacitor.plugins.json',
+            'assets/capacitor.config.json',
+            'assets/public/index.html',
+            'assets/public/soundtouch-processor.js',
+            'lib/arm64-v8a/libwhisper_jni.so',
+            'lib/arm64-v8a/libonnxruntime.so',
+            'lib/arm64-v8a/libonnxruntime4j_jni.so',
+            'lib/x86_64/libwhisper_jni.so',
+            'lib/x86_64/libonnxruntime.so'
+          )
+          foreach ($need in $required) {
+            if ($names -notcontains $need) { throw "В APK отсутствует $need — проверьте cap sync и jniLibs" }
+          }
+          $hasWebJs = @($names | Where-Object { $_ -match '^assets/public/assets/index-.*\.js$' }).Count -gt 0
+          if (-not $hasWebJs) { throw "В APK нет JS-бандла интерфейса (assets/public/assets/index-*.js)" }
           $mb = [math]::Round((Get-Item $apk).Length / 1MB, 1)
-          Write-Host "$apk — $mb MB"
+          Write-Host "$apk — $mb MB; assets: $($names.Count) entries, web UI and native libs verified"
         env:
           PYTHONUTF8: '1'
 

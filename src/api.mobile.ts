@@ -22,6 +22,8 @@ interface RuntimeInfo {
 let runtime: RuntimeInfo = { filesDir: '', version: '1.0.1', versionCode: 10001, platform: 'android' };
 const updaterListeners = new Set<(status: UpdaterStatus) => void>();
 let bridgeReady = false;
+let nativeUpdaterHandle: { remove?: () => Promise<void> } | null = null;
+let updaterPollTimer: number | null = null;
 
 function asStatus(data: any): UpdaterStatus {
   return {
@@ -35,19 +37,87 @@ function asStatus(data: any): UpdaterStatus {
   };
 }
 
+function emitUpdaterStatus(status: UpdaterStatus): void {
+  updaterListeners.forEach((cb) => {
+    try {
+      cb(status);
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+/**
+ * Capacitor's BridgeWebViewClient calls bridge.reset() on every main-frame page start, which
+ * clears native plugin event listeners. On a fast local page that reset can land right after
+ * our first addListener, so the listener is re-registered shortly after boot (flushing any
+ * events the native side retained) and again whenever the app returns to the foreground.
+ */
+async function registerUpdaterListener(): Promise<void> {
+  const prev = nativeUpdaterHandle;
+  nativeUpdaterHandle = null;
+  if (prev?.remove) {
+    try {
+      await prev.remove();
+    } catch {
+      /* ignore */
+    }
+  }
+  try {
+    const handle = await Native.addListener('updaterStatus', (data: any) => {
+      emitUpdaterStatus(asStatus(data));
+    });
+    nativeUpdaterHandle = (handle as { remove?: () => Promise<void> }) || null;
+  } catch {
+    nativeUpdaterHandle = null;
+  }
+}
+
+/**
+ * Fallback status delivery: polls the native updater while a check/download is in flight so
+ * the UI still progresses even if a WebView reset removed the event listener.
+ */
+function startUpdaterPolling(delayMs = 150): void {
+  if (updaterPollTimer != null) return;
+  const started = Date.now();
+  let lastKey = '';
+  let sawActive = false;
+  let idleTicks = 0;
+  const tick = async () => {
+    updaterPollTimer = null;
+    let raw: any = null;
+    try {
+      raw = await Native.getUpdaterStatus();
+    } catch {
+      raw = null;
+    }
+    if (raw) {
+      const status = asStatus(raw);
+      const key = `${status.state}|${status.version || ''}|${status.percent ?? ''}|${status.message || ''}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        emitUpdaterStatus(status);
+      }
+      if (status.state === 'checking' || status.state === 'available' || status.state === 'downloading') {
+        sawActive = true;
+        idleTicks = 0;
+      } else {
+        idleTicks += 1;
+      }
+    }
+    const elapsed = Date.now() - started;
+    const finished =
+      (sawActive && idleTicks >= 2) || (!sawActive && idleTicks >= 5) || elapsed > 15 * 60 * 1000;
+    if (finished) return;
+    updaterPollTimer = window.setTimeout(tick, 400);
+  };
+  updaterPollTimer = window.setTimeout(tick, delayMs);
+}
+
 export async function setupMobileBridge(): Promise<void> {
   if (bridgeReady) return;
   runtime = (await Native.getRuntimeInfo()) as RuntimeInfo;
-  await Native.addListener('updaterStatus', (data: any) => {
-    const status = asStatus(data);
-    updaterListeners.forEach((cb) => {
-      try {
-        cb(status);
-      } catch {
-        /* ignore */
-      }
-    });
-  });
+  await registerUpdaterListener();
   const bridge = {
     apiBase: '',
     token: '',
@@ -69,6 +139,7 @@ export async function setupMobileBridge(): Promise<void> {
       } catch {
         /* status events are sent via updaterStatus listener */
       }
+      startUpdaterPolling(150);
     },
     installUpdate: () => {
       void Native.installUpdate().catch(() => undefined);
@@ -88,9 +159,18 @@ export async function setupMobileBridge(): Promise<void> {
   };
   (window as unknown as { for4chies?: typeof bridge }).for4chies = bridge;
   bridgeReady = true;
+  // Re-register after the initial page start in case onPageStarted -> bridge.reset() raced with us.
+  window.setTimeout(() => {
+    void registerUpdaterListener();
+  }, 2500);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void registerUpdaterListener();
+  });
   // Auto-check for a newer APK on startup (silent on network errors).
   window.setTimeout(() => {
-    void Native.checkForUpdates().catch(() => undefined);
+    void Native.checkForUpdates()
+      .then(() => startUpdaterPolling(200))
+      .catch(() => undefined);
   }, 6500);
 }
 

@@ -5,7 +5,7 @@
 [![Latest release](https://img.shields.io/github/v/release/tim05062012/For4chies?style=flat-square&color=7c5cff)](https://github.com/tim05062012/For4chies/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22d3ee?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64%20%C2%B7%20Android%208%2B-5b8cff?style=flat-square)](#установка)
-[![Android APK](https://img.shields.io/badge/Android-APK%20%D0%BE%D1%84%D0%BB%D0%B0%D0%B9%D0%BD-34d399?style=flat-square)](https://github.com/tim05062012/For4chies/releases/latest/download/For4chies-Android-1.0.1.apk)
+[![Android APK](https://img.shields.io/badge/Android-APK%20%D0%BE%D1%84%D0%BB%D0%B0%D0%B9%D0%BD-34d399?style=flat-square)](https://github.com/tim05062012/For4chies/releases/latest/download/For4chies-Android-1.0.2.apk)
 [![100% free](https://img.shields.io/badge/price-0%E2%82%BD%20forever-34d399?style=flat-square)](#почему-это-бесплатно)
 
 For4chies разделяет любой трек на **вокал, ударные, бас и остальные инструменты**, определяет **аккорды, темп, доли и тональность**, распознаёт **текст песни с таймкодами** и даёт удобную студию для игры под минус: mute/solo, громкость, повтор A–B, скорость и транспонирование.
@@ -65,7 +65,7 @@ For4chies разделяет любой трек на **вокал, ударны
 
 ## Android APK
 
-**Скачать:** [`For4chies-Android-1.0.1.apk`](https://github.com/tim05062012/For4chies/releases/latest/download/For4chies-Android-1.0.1.apk) (42.6 МБ, Android 8.0+, arm64-v8a для телефонов + x86_64 для эмуляторов).
+**Скачать:** [`For4chies-Android-1.0.2.apk`](https://github.com/tim05062012/For4chies/releases/latest/download/For4chies-Android-1.0.2.apk) (≈ 43 МБ, Android 8.0+, arm64-v8a для телефонов + x86_64 для эмуляторов).
 
 Это не веб-обёртка и не «компаньон» к ПК: приложение работает **полностью на телефоне**, без интернета после первой загрузки моделей.
 
@@ -84,7 +84,7 @@ For4chies разделяет любой трек на **вокал, ударны
 - полный цикл на реальной песне (Chris Freeman — 2:29): анализ → 4 стема → текст; итог: 144 BPM, тональность A, 78 аккордов, 33 строки текста;
 - воспроизведение (часы идут, SoundTouch-worklet активен), переключение панелей «Стемы / Аккорды и текст», транспонирование аккордов и тональности;
 - экспорт WAV-микса (26 МБ) и ZIP со стемами (65 МБ) в `Download/For4chies`;
-- проверка обновлений через GitHub API.
+- автообновление целиком: 1.0.1 находит релиз 1.0.2 на GitHub, скачивает APK, показывает прогресс и кнопку «Перезапустить и обновить», системный установщик ставит 1.0.2 поверх старой версии с сохранением треков, моделей и настроек.
 
 **Что важно знать про Android-версию:**
 - **Требования:** рекомендуется 8 ГБ ОЗУ и больше. HTDemucs в ONNX требует около 2.3–2.4 ГБ памяти в пике; на 4-ГБ устройстве Android может закрыть приложение во время разделения. На реальных arm64-телефонах библиотеки собраны, но физическое устройство не тестировалось — проверял эмулятор x86_64.
