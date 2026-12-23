@@ -99,7 +99,7 @@ For4chies разделяет любой трек на **вокал, ударны
 
 ### Сборка Android APK из исходников
 
-Нужны: Node.js 22+, JDK 17, Android SDK (platform `android-37.0`, build-tools `36.0.0`). Для пересборки нативных библиотек whisper.cpp — Android NDK 30 и CMake из SDK.
+Нужны: Node.js 22+, JDK 21, Android SDK (platform `android-37.0`, build-tools `36.0.0`). Для пересборки нативных библиотек whisper.cpp — Android NDK 30 и CMake из SDK.
 
 ```powershell
 npm install
@@ -186,7 +186,7 @@ Android-приложение при каждом запуске проверяе
 ### Стек
 
 - **Оболочка (Windows):** Electron 45 + `electron-updater`, preload с `contextIsolation`.
-- **Оболочка (Android):** Capacitor 9 (WebView), Java 17, собственный плагин `For4chiesNative`.
+- **Оболочка (Android):** Capacitor 9 (WebView), Java 21, собственный плагин `For4chiesNative`.
 - **Интерфейс:** React 19, TypeScript, Vite 8 (два билда: desktop и mobile), lucide-react, шрифты Manrope и Unbounded (локально, без CDN).
 - **Аудио в браузере:** HTMLAudioElement / WebView media + Web Audio API + SoundTouch AudioWorklet, canvas-волны.
 - **Движок Windows:** Python 3.12, FastAPI, Uvicorn, PyTorch CPU, Demucs, Beat This!, lv-chordia, faster-whisper, FFmpeg.

@@ -179,6 +179,11 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ inputs.version }}".Trim().TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') {
+            throw "Некорректная версия: $version"
+          }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_TAG=v$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           npm version $version --no-git-tag-version --allow-same-version | Out-Host
 
       - name: Install npm dependencies
@@ -213,7 +218,9 @@ jobs:
           npm run android:sync
           Push-Location android
           .\gradlew.bat assembleRelease --no-daemon
+          if ($LASTEXITCODE -ne 0) { throw "Gradle сборка завершилась с ошибкой: $LASTEXITCODE" }
           Pop-Location
+          New-Item -ItemType Directory -Force -Path release | Out-Null
           Copy-Item android/app/build/outputs/apk/release/app-release.apk "release/For4chies-Android-$env:RELEASE_VERSION.apk" -Force
           $apk = "release/For4chies-Android-$env:RELEASE_VERSION.apk"
           $mb = [math]::Round((Get-Item $apk).Length / 1MB, 1)
