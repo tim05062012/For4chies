@@ -169,11 +169,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Apply release version
         shell: pwsh
@@ -184,18 +184,28 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # windows-latest already ships with the Android SDK (cmdline-tools, platform-tools).
+      # Do NOT use android-actions/setup-android@v3: it runs `sdkmanager tools`, which no
+      # longer exists in cmdline-tools 16.x and fails the job.
       - name: Install Android platform 37
         shell: pwsh
         run: |
-          $sdkmanager = Get-ChildItem "$env:ANDROID_SDK_ROOT\cmdline-tools" -Recurse -Filter sdkmanager.bat | Select-Object -First 1
-          if (-not $sdkmanager) { throw "sdkmanager not found" }
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (-not $sdk) { $sdk = 'C:\Android\android-sdk' }
+          if (-not (Test-Path $sdk)) { throw "Android SDK not found at $sdk" }
+          $sdkmanager = Get-ChildItem "$sdk\cmdline-tools" -Recurse -Filter sdkmanager.bat -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $sdkmanager) {
+            $cmd = Get-Command sdkmanager.bat -ErrorAction SilentlyContinue
+            if ($cmd) { $sdkmanager = Get-Item $cmd.Source }
+          }
+          if (-not $sdkmanager) { throw "sdkmanager not found in $sdk" }
+          Write-Host "SDK: $sdk"
           Write-Host "sdkmanager: $($sdkmanager.FullName)"
-          1..30 | ForEach-Object { "y" } | & $sdkmanager.FullName --licenses | Out-Null
-          & $sdkmanager.FullName "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
-          "sdk.dir=$($env:ANDROID_SDK_ROOT -replace '\\','/')" | Out-File -FilePath android/local.properties -Encoding ascii
+          1..30 | ForEach-Object { "y" } | & $sdkmanager.FullName --licenses 2>&1 | Out-Null
+          & $sdkmanager.FullName "platforms;android-37.0" "build-tools;36.0.0" "platform-tools" 2>&1 | Select-Object -Last 8
+          if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE" }
+          "sdk.dir=$($sdk -replace '\\','/')" | Out-File -FilePath android/local.properties -Encoding ascii
 
       - name: Build Android APK
         shell: pwsh
