@@ -1,7 +1,7 @@
 {
   "name": "for4chies",
   "productName": "For4chies",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "For4chies — бесплатная студия для разбора песен: стемы, аккорды, темп и текст",
   "author": "Tor4er",
   "license": "MIT",
@@ -12,6 +12,9 @@
     "dev:electron": "cross-env F4C_DEV=1 electron .",
     "dev": "concurrently -k -n VITE,ELECTRON -c cyan,magenta \"npm:dev:renderer\" \"wait-on http://127.0.0.1:5173 && npm run dev:electron\"",
     "build:renderer": "tsc --noEmit && vite build",
+    "build:mobile:web": "vite build --config vite.config.mobile.mts",
+    "android:sync": "npm run build:mobile:web && cap sync android",
+    "android:apk": "cd android && gradlew.bat assembleRelease",
     "build:engine": "py -3.12 scripts/build_engine.py",
     "dist": "npm run build:renderer && electron-builder --win nsis --publish never",
     "dist:dir": "npm run build:renderer && electron-builder --win dir --publish never",
@@ -22,9 +25,12 @@
     "icon": "node scripts/make_icon.cjs"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@fontsource-variable/manrope": "^5.3.2",
     "@fontsource-variable/unbounded": "^5.3.1",
     "@soundtouchjs/audio-worklet": "^2.1.1",
@@ -50,7 +56,10 @@
     "copyright": "Copyright © 2026 Tor4er",
     "asar": true,
     "compression": "maximum",
-    "electronLanguages": ["ru", "en-US"],
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -63,14 +72,18 @@
       {
         "from": "engine-dist",
         "to": "engine",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",

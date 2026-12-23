@@ -124,14 +124,23 @@ export default function Waveform({
 
       ctx.globalAlpha = dim ? 0.25 : 0.92;
       ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.roundRect(x, centerY - barH, barW, barH, 1);
-      ctx.fill();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(x, centerY - barH, barW, barH, 1);
+        ctx.fill();
+      } else {
+        // Older Android WebView builds predate CanvasPath.roundRect.
+        ctx.fillRect(x, centerY - barH, barW, barH);
+      }
 
       ctx.globalAlpha = dim ? 0.16 : 0.48;
-      ctx.beginPath();
-      ctx.roundRect(x, centerY + 1, barW, barH, 1);
-      ctx.fill();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.beginPath();
+        ctx.roundRect(x, centerY + 1, barW, barH, 1);
+        ctx.fill();
+      } else {
+        ctx.fillRect(x, centerY + 1, barW, barH);
+      }
     }
     ctx.globalAlpha = 1;
 

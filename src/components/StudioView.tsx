@@ -260,6 +260,7 @@ export default function StudioView({
   const [reprocessOpen, setReprocessOpen] = useState(false);
   const [reprocessing, setReprocessing] = useState(false);
   const [warningsDismissed, setWarningsDismissed] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'stems' | 'info'>('stems');
   const engineRef = useRef<PlayerEngine | null>(null);
   const notifiedErrorRef = useRef<string | null>(null);
 
@@ -483,6 +484,7 @@ export default function StudioView({
       });
       setLyricsJob(res.job);
       setTab('lyrics');
+      setMobilePane('info');
       notify('info', 'Распознаём текст', `Модель ${settings.whisper_model}. Это может занять пару минут.`);
     } catch (err) {
       notify('error', 'Не удалось запустить распознавание', errorText(err));
@@ -604,23 +606,37 @@ export default function StudioView({
           )}
         </div>
         <div className="studio-actions">
-          <button className="icon-btn" onClick={() => setRenameOpen(true)} title="Переименовать трек">
+          <button className="icon-btn studio-edit-btn" onClick={() => setRenameOpen(true)} title="Переименовать трек">
             <Pencil size={17} />
           </button>
-          <button className="icon-btn" onClick={() => setReprocessOpen(true)} title="Переобработать трек">
+          <button className="icon-btn studio-reprocess-btn" onClick={() => setReprocessOpen(true)} title="Переобработать трек">
             <RefreshCw size={17} />
           </button>
-          <button className="icon-btn" onClick={onOpenSettings} title="Настройки">
+          <button className="icon-btn studio-settings-btn" onClick={onOpenSettings} title="Настройки">
             <SettingsIcon size={17} />
           </button>
-          <button className="btn btn--primary" onClick={() => setExportOpen(true)}>
+          <button className="btn btn--primary studio-export-btn" onClick={() => setExportOpen(true)}>
             <Download size={16} />
             Экспорт
           </button>
         </div>
       </header>
 
-      <div className="studio-body">
+      <div className="mobile-pane-tabs" role="tablist">
+        <button className={mobilePane === 'stems' ? 'is-active' : ''} onClick={() => setMobilePane('stems')}>
+          Стемы
+        </button>
+        <button
+          className={mobilePane === 'info' ? 'is-active' : ''}
+          onClick={() => {
+            setMobilePane('info');
+          }}
+        >
+          Аккорды и текст
+        </button>
+      </div>
+
+      <div className={`studio-body ${mobilePane === 'info' ? 'mobile-info' : 'mobile-stems'}`}>
         <section className="timeline-panel">
           {engineState?.error && (
             <div className="warning-strip warning-strip--error">

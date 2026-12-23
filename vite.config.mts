@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: './',
+  define: {
+    __F4C_MOBILE__: JSON.stringify(false),
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

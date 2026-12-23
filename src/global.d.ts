@@ -28,6 +28,7 @@ declare global {
   interface Window {
     for4chies?: For4chiesBridge;
   }
+  const __F4C_MOBILE__: boolean;
 }
 
 export {};

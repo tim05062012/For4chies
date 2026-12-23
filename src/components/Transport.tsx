@@ -141,7 +141,7 @@ export default function Transport({
             title={hasLoopPoints ? 'Включить/выключить повтор A–B' : 'Сначала задайте точки A и B'}
           >
             <Repeat size={15} />
-            Повтор
+            <span className="chip-btn-label">Повтор</span>
           </button>
           <div className={`loop-points ${loopActive ? 'is-active' : ''}`}>
             <button

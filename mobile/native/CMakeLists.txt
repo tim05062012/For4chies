@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 3.22)
+project(for4chies_whisper_jni C CXX)
+
+if(NOT DEFINED WHISPER_SRC)
+    message(FATAL_ERROR "WHISPER_SRC must point to a whisper.cpp checkout")
+endif()
+
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_IS_DEV OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(${WHISPER_SRC} whisper_build EXCLUDE_FROM_ALL)
+
+add_library(whisper_jni SHARED whisper_jni.cpp)
+target_link_libraries(whisper_jni PRIVATE whisper log)
+set_target_properties(whisper_jni PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

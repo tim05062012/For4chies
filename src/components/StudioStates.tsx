@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import { IS_MOBILE } from '../api';
 import type { Job, SongDetail } from '../types';
 import { formatDuration } from '../utils';
 import { Cover } from './Visuals';
@@ -160,8 +161,9 @@ export function ProcessingView({
         <div className="processing-note">
           <ShieldCheck size={16} />
           <span>
-            Всё происходит на вашем компьютере: аудио не загружается в интернет. Первый раз моделям может
-            понадобиться скачать веса (текст — около 484 МБ), дальше всё работает офлайн.
+            {IS_MOBILE
+              ? 'Всё происходит прямо на телефоне: аудио никуда не загружается. При первом запуске скачаются веса моделей (разделение ~166 МБ и текст ~148 МБ), дальше всё работает офлайн.'
+              : 'Всё происходит на вашем компьютере: аудио не загружается в интернет. Первый раз моделям может понадобиться скачать веса (текст — около 484 МБ), дальше всё работает офлайн.'}
           </span>
         </div>
       </div>

@@ -21,6 +21,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { IS_MOBILE } from '../api';
 import type { Health, SongSummary, UpdaterStatus } from '../types';
 import { formatDuration, plural } from '../utils';
 import { ConfirmDialog } from './Overlay';
@@ -221,7 +222,13 @@ export default function LibraryView({
   const processingCount = songs.filter((s) => s.status === 'processing').length;
   const readyCount = songs.filter((s) => s.status === 'ready').length;
 
-  const pickFiles = () => inputRef.current?.click();
+  const pickFiles = () => {
+    if (IS_MOBILE) {
+      onImportFiles([]);
+      return;
+    }
+    inputRef.current?.click();
+  };
 
   const confirmDelete = async () => {
     if (!pendingDelete) return;
@@ -325,9 +332,13 @@ export default function LibraryView({
                 )}
               </div>
             )}
+            <button className="btn btn--ghost mobile-only mobile-settings-btn" onClick={onOpenSettings} aria-label="Настройки" title="Настройки">
+              <SettingsIcon size={18} />
+            </button>
             <button className="btn btn--primary" onClick={pickFiles}>
               <Upload size={17} />
-              Импорт аудио
+              <span className="hide-mobile">Импорт аудио</span>
+              <span className="show-mobile">Добавить</span>
             </button>
           </div>
         </header>
@@ -397,7 +408,7 @@ export default function LibraryView({
                 </div>
                 <div>
                   <h3>Аккорды, темп и тональность</h3>
-                  <p>Ансамбль lv-chordia и Beat This! подскажут аккорды, BPM и тональность песни.</p>
+                  <p>Алгоритмы анализа подскажут аккорды, BPM и тональность песни.</p>
                 </div>
               </div>
               <div className="feature-card">

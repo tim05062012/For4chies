@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw, UploadCloud, X } from 'lucide-react';
-import { api, subscribeUpdater, uploadSong } from './api';
+import { api, IS_MOBILE, pickAudioMobile, subscribeUpdater, uploadSong } from './api';
 import LibraryView from './components/LibraryView';
 import { useToast } from './components/Overlay';
 import SettingsModal from './components/SettingsModal';
@@ -261,6 +261,30 @@ export default function App() {
   // ------------------------------------------------------------ import
   const importFiles = useCallback(
     async (files: File[]) => {
+      if (IS_MOBILE) {
+        if (importing) return;
+        setImporting({ name: 'Выбор аудиофайла…', percent: 0 });
+        try {
+          const picked = await pickAudioMobile();
+          setImporting(null);
+          if (!picked.length) return;
+          let lastId: string | null = null;
+          let uploaded = 0;
+          for (const res of picked) {
+            lastId = res.song.id;
+            uploaded += 1;
+            prevStatusRef.current.set(res.song.id, 'processing');
+            notify('success', 'Трек добавлен', `«${res.song.title}» — начинаем разбор`);
+          }
+          await reloadSongs(true);
+          if (uploaded === 1 && lastId) openSong(lastId);
+        } catch (err) {
+          setImporting(null);
+          const msg = errorText(err);
+          if (!/cancel/i.test(msg)) notify('error', 'Не удалось добавить трек', msg);
+        }
+        return;
+      }
       const list = files.filter((f) => f.size > 0);
       if (!list.length) {
         notify('error', 'Пустой файл', 'Выберите аудиофайл с музыкой.');
@@ -294,7 +318,7 @@ export default function App() {
         await reloadSongs(true);
       }
     },
-    [notify, openSong, reloadSongs],
+    [importing, notify, openSong, reloadSongs],
   );
 
   // ------------------------------------------------------------ drag & drop

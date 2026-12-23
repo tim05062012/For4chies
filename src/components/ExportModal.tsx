@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Download, FileArchive, Loader2, Music2, Volume2 } from 'lucide-react';
-import { api, exportDownloadUrl } from '../api';
+import { api, exportDownloadUrl, IS_MOBILE } from '../api';
 import type { Settings, SongDetail, StemId } from '../types';
 import { STEM_META } from '../utils';
 import { Modal, useToast } from './Overlay';
@@ -23,8 +23,11 @@ function errorText(err: unknown): string {
 
 export default function ExportModal({ song, settings, onClose }: Props) {
   const { notify } = useToast();
+  const availableFormats = IS_MOBILE ? FORMATS.filter((f) => f.id === 'wav') : FORMATS;
   const [format, setFormat] = useState<'wav' | 'mp3' | 'flac'>(
-    (['wav', 'mp3', 'flac'].includes(settings.export_format) ? settings.export_format : 'wav') as 'wav' | 'mp3' | 'flac',
+    IS_MOBILE
+      ? 'wav'
+      : ((['wav', 'mp3', 'flac'].includes(settings.export_format) ? settings.export_format : 'wav') as 'wav' | 'mp3' | 'flac'),
   );
   const [mode, setMode] = useState<'mix' | 'stems'>('mix');
   const [selected, setSelected] = useState<Record<StemId, boolean>>({
@@ -110,7 +113,7 @@ export default function ExportModal({ song, settings, onClose }: Props) {
       <div className="export-section">
         <div className="export-label">Формат</div>
         <div className="format-grid">
-          {FORMATS.map((f) => (
+          {availableFormats.map((f) => (
             <button
               key={f.id}
               className={`format-card ${format === f.id ? 'is-selected' : ''}`}

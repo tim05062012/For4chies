@@ -14,8 +14,15 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { IS_MOBILE } from '../api';
 import type { Health, Settings, UpdaterStatus } from '../types';
 import { LANGUAGES, WHISPER_MODEL_LABELS } from '../utils';
+
+const MOBILE_MODELS: Record<string, { name: string; hint: string }> = {
+  base: { name: 'Base', hint: 'Быстрый · ~148 МБ · рекомендуется для телефона' },
+  small: { name: 'Small', hint: 'Точнее · ~190 МБ · работает медленнее' },
+  medium: { name: 'Medium', hint: 'Максимальное качество · ~539 МБ · требует больше времени' },
+};
 import { Modal, useToast } from './Overlay';
 
 interface Props {
@@ -47,7 +54,11 @@ function updaterText(updater: UpdaterStatus): { title: string; text: string; ton
     case 'error':
       return { title: 'Не удалось проверить обновления', text: updater.message || 'Проверьте подключение к интернету и попробуйте снова.', tone: 'error' };
     default:
-      return { title: 'Автообновление включено', text: 'Проверка выполняется при запуске и каждые 4 часа.', tone: 'info' };
+      return {
+        title: 'Автообновление включено',
+        text: IS_MOBILE ? 'Проверка выполняется при каждом запуске приложения.' : 'Проверка выполняется при запуске и каждые 4 часа.',
+        tone: 'info',
+      };
   }
 }
 
@@ -160,10 +171,11 @@ export default function SettingsModal({
             </div>
             <div className="model-options">
               {(['base', 'small', 'medium'] as const).map((id) => {
-                const info = WHISPER_MODEL_LABELS[id];
+                const info = IS_MOBILE ? MOBILE_MODELS[id] : WHISPER_MODEL_LABELS[id];
                 const meta = whisperInfo?.models.find((m) => m.id === id);
                 const isInstalled = meta?.installed;
                 const active = draft.whisper_model === id;
+                const recommended = IS_MOBILE ? id === 'base' : id === 'small';
                 return (
                   <button
                     key={id}
@@ -183,7 +195,7 @@ export default function SettingsModal({
                             <CloudDownload size={12} /> ~{meta?.size_mb || (id === 'base' ? 145 : id === 'medium' ? 1530 : 484)} МБ
                           </span>
                         )}
-                        {id === 'small' && <span className="model-badge model-badge--accent">рекомендуем</span>}
+                        {recommended && <span className="model-badge model-badge--accent">рекомендуем</span>}
                       </span>
                       <span className="model-option-hint">{info.hint}</span>
                     </span>
@@ -212,14 +224,19 @@ export default function SettingsModal({
               <label className="field">
                 <span className="field-label">Формат экспорта по умолчанию</span>
                 <select
-                  value={draft.export_format}
+                  value={IS_MOBILE ? 'wav' : draft.export_format}
+                  disabled={IS_MOBILE}
                   onChange={(e) => setDraft({ ...draft, export_format: e.target.value })}
                 >
                   <option value="wav">WAV · без потерь</option>
-                  <option value="mp3">MP3 · 320 kbps</option>
-                  <option value="flac">FLAC · без потерь</option>
+                  {!IS_MOBILE && <option value="mp3">MP3 · 320 kbps</option>}
+                  {!IS_MOBILE && <option value="flac">FLAC · без потерь</option>}
                 </select>
-                <span className="field-hint">Можно поменять в окне экспорта для каждого трека.</span>
+                <span className="field-hint">
+                  {IS_MOBILE
+                    ? 'На Android доступен экспорт WAV (микс или стемы в ZIP).'
+                    : 'Можно поменять в окне экспорта для каждого трека.'}
+                </span>
               </label>
             </div>
           </section>
@@ -249,14 +266,27 @@ export default function SettingsModal({
             </div>
             <div className="engine-model-chips">
               <span className={health?.models.demucs.installed ? 'ok' : 'warn'}>
-                HTDemucs v4 {health?.models.demucs.installed ? '· готова' : '· скачается автоматически'}
+                {IS_MOBILE ? 'HTDemucs v4 ONNX' : 'HTDemucs v4'} {health?.models.demucs.installed ? '· готова' : '· скачается автоматически'}
               </span>
-              <span className={health?.models.beat_this.installed ? 'ok' : 'warn'}>
-                Beat This! {health?.models.beat_this.installed ? '· готова' : '· скачается автоматически'}
-              </span>
-              <span className="ok">lv-chordia · встроена</span>
+              {IS_MOBILE ? (
+                <>
+                  <span className="ok">Mobile DSP · аккорды и темп</span>
+                  <span className={health?.models.whisper.installed ? 'ok' : 'warn'}>whisper.cpp · текст</span>
+                </>
+              ) : (
+                <>
+                  <span className={health?.models.beat_this.installed ? 'ok' : 'warn'}>
+                    Beat This! {health?.models.beat_this.installed ? '· готова' : '· скачается автоматически'}
+                  </span>
+                  <span className="ok">lv-chordia · встроена</span>
+                </>
+              )}
             </div>
-            <p>Демо-режимов и ограничений нет: все функции доступны бесплатно и без интернета (кроме первой загрузки модели текста).</p>
+            <p>
+              {IS_MOBILE
+                ? 'Демо-режимов и ограничений нет. Для первого разделения потребуется скачать модель HTDemucs (~166 МБ), для текста — выбранную модель Whisper. Дальше всё работает офлайн.'
+                : 'Демо-режимов и ограничений нет: все функции доступны бесплатно и без интернета (кроме первой загрузки модели текста).'}
+            </p>
           </div>
         </div>
       )}
@@ -310,7 +340,11 @@ export default function SettingsModal({
           <div className="settings-section settings-section--plain">
             <h3>Как работает автообновление</h3>
             <ul className="settings-list">
-              <li>При запуске и каждые 4 часа приложение проверяет новые релизы на GitHub.</li>
+              <li>
+                {IS_MOBILE
+                  ? 'При каждом запуске приложение проверяет новые релизы на GitHub.'
+                  : 'При запуске и каждые 4 часа приложение проверяет новые релизы на GitHub.'}
+              </li>
               <li>Обновление скачивается в фоне, не мешая работе со стемом.</li>
               <li>После загрузки появится кнопка «Перезапустить и обновить» — треки и настройки сохранятся.</li>
               <li>Модели и исходные треки не входят в обновление, поэтому оно весит немного.</li>
@@ -332,22 +366,45 @@ export default function SettingsModal({
           </div>
 
           <div className="about-grid">
-            <div className="about-card">
-              <h4>Разделение на стемы</h4>
-              <p>HTDemucs v4 (Meta Research, MIT) — вокал, ударные, бас и остальные инструменты.</p>
-            </div>
-            <div className="about-card">
-              <h4>Аккорды и тональность</h4>
-              <p>lv-chordia (ISMIR 2019, MIT) — ансамбль из 5 нейросетей и HMM-декодер; тональность по профилям Крамхансля.</p>
-            </div>
-            <div className="about-card">
-              <h4>Темп и доли</h4>
-              <p>Beat This! (JKU Linz) — нейросетевой трекер битов и сильных долей.</p>
-            </div>
-            <div className="about-card">
-              <h4>Текст песни</h4>
-              <p>faster-whisper (MIT) на базе OpenAI Whisper — распознавание вокала с таймкодами строк.</p>
-            </div>
+            {IS_MOBILE ? (
+              <>
+                <div className="about-card">
+                  <h4>Разделение на стемы</h4>
+                  <p>HTDemucs v4 (Meta Research, MIT) в формате ONNX — вокал, ударные, бас и другое прямо на телефоне.</p>
+                </div>
+                <div className="about-card">
+                  <h4>Аккорды и тональность</h4>
+                  <p>For4chies Mobile DSP — chroma-профили и Viterbi-декодер; тональность по профилям Крамхансля.</p>
+                </div>
+                <div className="about-card">
+                  <h4>Темп и доли</h4>
+                  <p>For4chies Mobile DSP — спектральный поток, автокорреляция и сетка долей.</p>
+                </div>
+                <div className="about-card">
+                  <h4>Текст песни</h4>
+                  <p>whisper.cpp (MIT) на базе OpenAI Whisper — распознавание вокала с таймкодами строк.</p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="about-card">
+                  <h4>Разделение на стемы</h4>
+                  <p>HTDemucs v4 (Meta Research, MIT) — вокал, ударные, бас и остальные инструменты.</p>
+                </div>
+                <div className="about-card">
+                  <h4>Аккорды и тональность</h4>
+                  <p>lv-chordia (ISMIR 2019, MIT) — ансамбль из 5 нейросетей и HMM-декодер; тональность по профилям Крамхансля.</p>
+                </div>
+                <div className="about-card">
+                  <h4>Темп и доли</h4>
+                  <p>Beat This! (JKU Linz) — нейросетевой трекер битов и сильных долей.</p>
+                </div>
+                <div className="about-card">
+                  <h4>Текст песни</h4>
+                  <p>faster-whisper (MIT) на базе OpenAI Whisper — распознавание вокала с таймкодами строк.</p>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="about-data-row">
@@ -355,9 +412,11 @@ export default function SettingsModal({
               <div className="settings-label">Папка данных</div>
               <code className="data-path">{health?.data_dir || '—'}</code>
             </div>
-            <button className="btn btn--ghost" onClick={openDataFolder}>
-              <FolderOpen size={15} /> Открыть папку
-            </button>
+            {!IS_MOBILE && (
+              <button className="btn btn--ghost" onClick={openDataFolder}>
+                <FolderOpen size={15} /> Открыть папку
+              </button>
+            )}
           </div>
 
           <div className="about-links">
