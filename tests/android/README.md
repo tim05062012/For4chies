@@ -30,6 +30,20 @@ adb shell run-as com.for4chies.mobile cp /data/local/tmp/e2e.wav files/e2e.wav
 The system picker itself (`Intent.ACTION_OPEN_DOCUMENT`) was tested with `adb shell input tap` on DocumentsUI:
 Show roots → Downloads → audio file.
 
+## Physical phone findings (Samsung Galaxy S20 Ultra, SM-N985F)
+
+- Device: SM-N985F, Android 13, arm64-v8a, 8 GB RAM, package `com.for4chies.mobile`.
+- **Crash during stem separation (fixed in 1.0.3):** ONNX Runtime's `ALL_OPT` with ConstantFolding
+  materialized huge constant subgraphs while creating the HTDemucs session — native heap/PSS grew to ~4.0 GB and
+  Android LMK killed the process (`reason=3 (LOW_MEMORY)`). The fix keeps `ALL_OPT` and only disables
+  ConstantFolding (`optimization.disable_specified_optimizers = ConstantFolding`), calls `System.gc()` before
+  `createSession`, and logs PSS at every stage (`F4CDemucs` tag).
+- Debug build with the fix processed a real track (song `5a1120690ff0`) end to end: **28/28 HTDemucs chunks**,
+  session creation PSS ~625 MB, inference PSS ~2.0–2.2 GB, all four stems written, job finished with
+  `status=ready`. No crash / no LMK kill.
+- Interrupted jobs surviving an app kill are now marked with a clear error message instead of staying
+  "processing" forever.
+
 ## Verified scenarios
 
 1. **Synthetic 8 s track (120 BPM, C–G–Am–F)** — real picker import, Demucs ONNX download (~157 MiB), separation,
@@ -60,9 +74,15 @@ Show roots → Downloads → audio file.
 
 ## Known limitations
 
-- Physical arm64 phones were not available; arm64-v8a libraries are built from the same sources and packaged, but
-  only x86_64 emulator execution was verified.
-- HTDemucs ONNX needs ~2.3–2.4 GB RAM at peak. On 4 GB devices Android kills the app (`LOW_MEMORY`); 8+ GB is
-  recommended.
+- HTDemucs ONNX needs ~625 MB PSS for session creation and ~2.0–2.2 GB PSS during inference. On 4 GB devices
+  Android may kill the app (`LOW_MEMORY`); 8+ GB is recommended.
 - Chords/tempo on Android use the lightweight For4chies Mobile DSP (chroma + Viterbi, autocorrelation), not
   lv-chordia / Beat This! as on Windows. Export is WAV-only (mix or stems ZIP).
+- "Pro" stem separation on Android uses 50% overlap instead of 25% (same memory, ~1.5x chunks / time); the
+  desktop-only two-shift averaging is not performed.
+- New in 1.0.3 — manually exercised on the Android 14 x86_64 emulator: count-in badge/start timing, "Как в
+  Songsterr" sheet (bars/beats/diagrams/active beat), settings persistence for `separation_quality`/`chord_source`,
+  and reprocess with `quality=pro` + `chord_source=other` (logcat:
+  `quality=pro overlap=171990 chunks=3`, analysis `chord_source=other`, chords C–G–Am–F). On the physical
+  Galaxy S20 Ultra only the 1.0.3 debug crash fix / full separation was re-run; the new UI toggles were not
+  re-run there after the phone disconnected.

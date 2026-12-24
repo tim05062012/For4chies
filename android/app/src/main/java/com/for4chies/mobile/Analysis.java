@@ -87,6 +87,11 @@ public final class Analysis {
     }
 
     public static JSONObject analyze(File originalWav, double duration) throws Exception {
+        return analyze(originalWav, duration, "mix");
+    }
+
+    public static JSONObject analyze(File originalWav, double duration, String chordSource) throws Exception {
+        String source = chordSource == null ? "mix" : chordSource;
         WavIO.Pcm16 pcm = WavIO.readPcm16(originalWav);
         float[] mono = AudioDecoder.monoFloat(pcm.samples, pcm.frames, pcm.channels, pcm.sampleRate, SR);
         pcm.samples = null;
@@ -240,6 +245,7 @@ public final class Analysis {
         analysis.put("chord_count", chords.size());
         analysis.put("chord_model", "For4chies Mobile DSP · chroma + Viterbi");
         analysis.put("chord_fallback", false);
+        analysis.put("chord_source", source);
         analysis.put("analyzed_at", System.currentTimeMillis() / 1000.0);
         return analysis;
     }

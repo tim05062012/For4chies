@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import shutil
 import traceback
+from pathlib import Path
 from typing import Optional
 
 from . import analysis, lyrics, separator
@@ -25,11 +26,19 @@ class Pipeline:
         if self.jobs.has_active_job(song_id):
             raise RuntimeError("Этот трек уже обрабатывается")
         settings = self.store.get_settings()
+        src_quality = (options or {}).get("separation_quality") or settings.get("separation_quality", "standard")
+        if src_quality not in ("standard", "pro"):
+            src_quality = "standard"
+        src_part = (options or {}).get("chord_source") or settings.get("chord_source", "mix")
+        if src_part not in ("mix", "other", "bass", "vocals"):
+            src_part = "mix"
         opts = {
             "lyrics": bool(options.get("lyrics", settings.get("auto_lyrics", True)))
             if options is not None and "lyrics" in options else settings.get("auto_lyrics", True),
             "whisper_model": (options or {}).get("whisper_model") or settings.get("whisper_model", "small"),
             "language": (options or {}).get("language") or settings.get("lyrics_language", "auto"),
+            "separation_quality": src_quality,
+            "chord_source": src_part,
         }
         self.store.update_fields(song_id, status="processing", error=None)
         return self.jobs.submit(song_id, "process", opts)
@@ -79,43 +88,68 @@ class Pipeline:
         if stems_dir.exists():
             shutil.rmtree(stems_dir, ignore_errors=True)
 
+        quality = opts.get("separation_quality") or "standard"
+        if quality not in ("standard", "pro"):
+            quality = "standard"
+        chord_source = opts.get("chord_source") or "mix"
+        if chord_source not in ("mix", "other", "bass", "vocals"):
+            chord_source = "mix"
+        sep_first = chord_source != "mix"
+        part_label = {"other": "Гитара и клавиши", "bass": "Бас", "vocals": "Вокал"}.get(chord_source)
+
         try:
             duration = float(song.get("duration") or 0.0)
 
-            # ---- 1. Analysis: tempo / key / chords -------------------------
-            reporter.check_cancelled()
-            reporter.update(0, "analysis", "Анализ трека: темп, тональность, аккорды", "Запуск анализа…")
-            try:
-                def analysis_progress(frac: float, msg: str) -> None:
-                    reporter.update(w_analysis * frac * 100.0, "analysis", "Анализ трека: темп, тональность, аккорды", msg)
-                result = analysis.analyze(original, duration, self.cfg, analysis_progress)
-                self.store.update_fields(song_id, analysis=result)
-            except Exception as exc:  # noqa: BLE001
-                traceback.print_exc()
-                self.store.add_warning(song_id, f"Не удалось выполнить анализ аккордов и темпа: {exc}")
-            reporter.update(w_analysis * 100.0, "analysis", "Анализ трека завершён")
+            def run_analysis(base: float, weight: float, audio_path: Path, source: str) -> None:
+                reporter.check_cancelled()
+                label = "Анализ трека: темп, тональность, аккорды" if source == "mix" \
+                    else f"Анализ партии «{part_label}»: темп, тональность, аккорды"
+                reporter.update(base, "analysis", label, "Запуск анализа…")
+                try:
+                    def analysis_progress(frac: float, msg: str) -> None:
+                        reporter.update(base + weight * frac * 100.0, "analysis", label, msg)
+                    result = analysis.analyze(audio_path, duration, self.cfg, analysis_progress, source=source)
+                    self.store.update_fields(song_id, analysis=result)
+                except Exception as exc:  # noqa: BLE001
+                    traceback.print_exc()
+                    self.store.add_warning(song_id, f"Не удалось выполнить анализ аккордов и темпа: {exc}")
+                reporter.update(base + weight * 100.0, "analysis", "Анализ завершён")
 
-            # ---- 2. Stem separation ---------------------------------------
-            reporter.check_cancelled()
-            sep_base = w_analysis * 100.0
-            reporter.update(sep_base, "separation", "Разделение на стемы: вокал, ударные, бас, другое", "Запуск HTDemucs…")
-            try:
-                def sep_progress(frac: float, msg: str) -> None:
-                    reporter.update(sep_base + w_sep * frac * 100.0, "separation",
-                                    "Разделение на стемы: вокал, ударные, бас, другое", msg)
-                sep = separator.separate(song_id, self.cfg, sep_progress)
-                self.store.update(song_id, lambda m: m.update({
-                    "stems": [s for s in STEM_ORDER if s in sep["stems"]],
-                    "peaks": {**(m.get("peaks") or {}), **sep["peaks"]},
-                    "stem_stats": sep["stats"],
-                }))
-            except Exception as exc:  # noqa: BLE001
-                traceback.print_exc()
-                message = f"Не удалось разделить трек на стемы: {exc}"
-                self.store.update_fields(song_id, status="error", error=message)
-                raise RuntimeError(message) from exc
-            gc.collect()
-            reporter.update((w_analysis + w_sep) * 100.0, "separation", "Стемы готовы")
+            def run_separation(base: float, weight: float) -> None:
+                reporter.check_cancelled()
+                sep_label = "Разделение на стемы: вокал, ударные, бас, другое"
+                reporter.update(base, "separation", sep_label,
+                                "Запуск HTDemucs (профи)…" if quality == "pro" else "Запуск HTDemucs…")
+                try:
+                    def sep_progress(frac: float, msg: str) -> None:
+                        reporter.update(base + weight * frac * 100.0, "separation", sep_label, msg)
+                    sep = separator.separate(song_id, self.cfg, sep_progress, quality=quality)
+                    self.store.update(song_id, lambda m: m.update({
+                        "stems": [s for s in STEM_ORDER if s in sep["stems"]],
+                        "peaks": {**(m.get("peaks") or {}), **sep["peaks"]},
+                        "stem_stats": sep["stats"],
+                    }))
+                except Exception as exc:  # noqa: BLE001
+                    traceback.print_exc()
+                    message = f"Не удалось разделить трек на стемы: {exc}"
+                    self.store.update_fields(song_id, status="error", error=message)
+                    raise RuntimeError(message) from exc
+                gc.collect()
+
+            if sep_first:
+                # Chords from a separated part: separate first, then analyse that stem.
+                run_separation(0.0, w_sep)
+                reporter.update(w_sep * 100.0, "separation", "Стемы готовы")
+                part_path = self.cfg.songs_dir / song_id / "stems" / f"{chord_source}.wav"
+                if part_path.exists():
+                    run_analysis(w_sep * 100.0, w_analysis, part_path, chord_source)
+                else:
+                    run_analysis(w_sep * 100.0, w_analysis, original, "mix")
+            else:
+                # Default: mix analysis first, then separation.
+                run_analysis(0.0, w_analysis, original, "mix")
+                run_separation(w_analysis * 100.0, w_sep)
+                reporter.update((w_analysis + w_sep) * 100.0, "separation", "Стемы готовы")
 
             # ---- 3. Lyrics transcription ---------------------------------
             if do_lyrics:

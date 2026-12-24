@@ -1,5 +1,17 @@
 export type StemId = 'vocals' | 'drums' | 'bass' | 'other';
 
+export type SeparationQuality = 'standard' | 'pro';
+export type ChordSource = 'mix' | 'other' | 'bass' | 'vocals';
+export type ChordView = 'chords' | 'songsterr';
+
+export interface ReprocessOptions {
+  lyrics?: boolean;
+  whisper_model?: string;
+  language?: string;
+  separation_quality?: SeparationQuality | string;
+  chord_source?: ChordSource | string;
+}
+
 export interface Job {
   id: string;
   song_id: string;
@@ -38,6 +50,7 @@ export interface Analysis {
   chord_count: number;
   chord_model: string;
   chord_fallback: boolean;
+  chord_source?: ChordSource | string;
   analyzed_at: number;
 }
 
@@ -128,6 +141,8 @@ export interface Settings {
   lyrics_language: string;
   auto_lyrics: boolean;
   export_format: 'wav' | 'mp3' | 'flac' | string;
+  separation_quality?: SeparationQuality | string;
+  chord_source?: ChordSource | string;
 }
 
 export interface ExportResult {

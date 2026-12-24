@@ -182,6 +182,10 @@ class SongStore:
         lang = settings.get("lyrics_language")
         if not isinstance(lang, str) or not lang.strip():
             settings["lyrics_language"] = "auto"
+        if settings.get("separation_quality") not in ("standard", "pro"):
+            settings["separation_quality"] = "standard"
+        if settings.get("chord_source") not in ("mix", "other", "bass", "vocals"):
+            settings["chord_source"] = "mix"
         return settings
 
     def update_settings(self, patch: dict) -> dict:
@@ -197,6 +201,10 @@ class SongStore:
                 value = bool(value)
             if key == "lyrics_language":
                 value = str(value or "auto").strip() or "auto"
+            if key == "separation_quality" and value not in ("standard", "pro"):
+                continue
+            if key == "chord_source" and value not in ("mix", "other", "bass", "vocals"):
+                continue
             current[key] = value
         with self.lock:
             write_json(self.cfg.settings_file, current)

@@ -242,6 +242,45 @@ export default function SettingsModal({
           </section>
 
           <section className="settings-section">
+            <div className="settings-grid-2">
+              <label className="field">
+                <span className="field-label">Разбор стемов</span>
+                <select
+                  value={draft.separation_quality === 'pro' ? 'pro' : 'standard'}
+                  onChange={(e) => setDraft({ ...draft, separation_quality: e.target.value })}
+                >
+                  <option value="standard">Стандарт · перекрытие 25%</option>
+                  <option value="pro">Профи · ПК: 2 сдвига и 50% · Android: 50%</option>
+                </select>
+                <span className="field-hint">
+                  Профи-режим даёт более чистые стемы на границах фрагментов, но обрабатывает трек дольше. На Android
+                  используются то же перекрытие 50% и та же память, без двух сдвигов (примерно в 1,5 раза больше
+                  фрагментов, чем в стандарте).
+                </span>
+              </label>
+              <label className="field">
+                <span className="field-label">Партия для аккордов и темпа</span>
+                <select
+                  value={
+                    draft.chord_source === 'other' || draft.chord_source === 'bass' || draft.chord_source === 'vocals'
+                      ? draft.chord_source
+                      : 'mix'
+                  }
+                  onChange={(e) => setDraft({ ...draft, chord_source: e.target.value })}
+                >
+                  <option value="mix">Весь микс</option>
+                  <option value="other">Гитара и клавиши (Other)</option>
+                  <option value="bass">Бас</option>
+                  <option value="vocals">Вокал</option>
+                </select>
+                <span className="field-hint">
+                  Аккорды и темп можно считать по выбранной партии: стемы сначала разделяются, затем анализируется её дорожка.
+                </span>
+              </label>
+            </div>
+          </section>
+
+          <section className="settings-section">
             <button
               className={`toggle-row ${draft.auto_lyrics ? 'is-on' : ''}`}
               onClick={() => setDraft({ ...draft, auto_lyrics: !draft.auto_lyrics })}

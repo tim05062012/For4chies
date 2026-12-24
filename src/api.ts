@@ -1,6 +1,6 @@
 import * as http from './api.http';
 import * as mobile from './api.mobile';
-import type { ExportResult, Job, Settings, SongDetail, UpdaterStatus } from './types';
+import type { ExportResult, Job, ReprocessOptions, Settings, SongDetail, UpdaterStatus } from './types';
 
 declare const __F4C_MOBILE__: boolean;
 
@@ -30,10 +30,7 @@ interface MobileCapableApi {
   getSong: (id: string) => Promise<SongDetail>;
   patchSong: (id: string, patch: { title?: string; artist?: string }) => Promise<SongDetail>;
   deleteSong: (id: string) => Promise<{ ok: boolean }>;
-  reprocessSong: (
-    id: string,
-    options?: { lyrics?: boolean; whisper_model?: string; language?: string },
-  ) => Promise<{ job: Job; song: SongDetail }>;
+  reprocessSong: (id: string, options?: ReprocessOptions) => Promise<{ job: Job; song: SongDetail }>;
   startLyrics: (id: string, options?: { model?: string; language?: string }) => Promise<{ job: Job }>;
   getJob: (jobId: string) => Promise<Job>;
   cancelJob: (jobId: string) => Promise<{ ok: boolean; job: Job }>;

@@ -59,13 +59,20 @@ def release_model() -> None:
 
 
 def separate(song_id: str, cfg: Optional[AppConfig] = None,
-             progress: Optional[Callable[[float, str], None]] = None) -> dict:
+             progress: Optional[Callable[[float, str], None]] = None,
+             quality: str = "standard") -> dict:
     """Separate data/songs/<id>/original.wav into four stems.
 
+    quality="standard" runs one Demucs pass with 25% overlap; quality="pro" uses
+    50% overlap and two shifted passes (averaged) for cleaner, slower separation.
     progress(fraction 0..1, message). Returns {"stems": [...], "peaks": {...},
     "stats": {...}}.
     """
     cfg = cfg or get_config()
+    pro = quality == "pro"
+    overlap = 0.5 if pro else 0.25
+    shifts = 2 if pro else 1
+    quality_tag = " (профи)" if pro else ""
     import soundfile as sf
     import torch
     from demucs.apply import apply_model
@@ -113,14 +120,14 @@ def separate(song_id: str, cfg: Optional[AppConfig] = None,
             # Avoid tiny noisy updates.
             if frac - last_reported["frac"] >= 0.01 or state == "end":
                 last_reported["frac"] = frac
-                report(frac, f"Разделение на стемы… {int(min(1.0, done / max(total, 1)) * 100)}%")
+                report(frac, f"Разделение на стемы{quality_tag}… {int(min(1.0, done / max(total, 1)) * 100)}%")
         except Exception:  # noqa: BLE001
             pass
 
-    report(0.03, "Разделение на стемы: анализ аудио…")
+    report(0.03, f"Разделение на стемы{quality_tag}: анализ аудио…")
     with torch.no_grad():
         out = apply_model(
-            model, wav, device="cpu", shifts=1, split=True, overlap=0.25,
+            model, wav, device="cpu", shifts=shifts, split=True, overlap=overlap,
             transition_power=1.0, progress=False, callback=_cb,
         )
     # out: [1, S, C, T] or [S, C, T] depending on version

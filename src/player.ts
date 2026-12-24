@@ -19,6 +19,8 @@ export interface EngineInit {
   songId: string;
   stems: StemId[];
   duration: number;
+  bpm?: number;
+  timeSignature?: number;
   tempo?: number;
   pitch?: number;
   master?: number;
@@ -41,6 +43,17 @@ export interface EngineState {
   effectsAvailable: boolean;
   error: string | null;
   duration: number;
+  countIn: boolean;
+  countingIn: boolean;
+  countInLeft: number | null;
+}
+
+function storedCountIn(): boolean {
+  try {
+    return localStorage.getItem('f4c:countIn') === '1';
+  } catch {
+    return false;
+  }
 }
 
 type StateListener = () => void;
@@ -85,12 +98,22 @@ export class PlayerEngine {
   private seekingLoop = false;
   private effectsAvailable = true;
   private playStartedAt = 0;
+  private bpm: number;
+  private timeSig: number;
+  private countInToken = 0;
+  private countInTimers: number[] = [];
+  private countInOscs: OscillatorNode[] = [];
 
   constructor(init: EngineInit) {
     this.songId = init.songId;
     this.stems = init.stems.filter((s) => STEM_IDS.includes(s));
     this.primary = this.stems[0];
     this.duration = init.duration || 0;
+    this.bpm = init.bpm && init.bpm >= 30 && init.bpm <= 300 ? init.bpm : 120;
+    this.timeSig =
+      init.timeSignature && init.timeSignature >= 2 && init.timeSignature <= 6
+        ? Math.round(init.timeSignature)
+        : 4;
     const mixer = defaultMixer();
     for (const stem of STEM_IDS) {
       const v = init.mixer?.volumes?.[stem];
@@ -116,6 +139,9 @@ export class PlayerEngine {
       effectsAvailable: true,
       error: null,
       duration: this.duration,
+      countIn: storedCountIn(),
+      countingIn: false,
+      countInLeft: null,
     };
   }
 
@@ -321,6 +347,7 @@ export class PlayerEngine {
   }
 
   getTime(): number {
+    if (this.state.countingIn) return 0;
     const p = this.primaryNode();
     if (!p) return 0;
     const t = p.el.currentTime;
@@ -352,8 +379,17 @@ export class PlayerEngine {
         this.setTimeAll(t);
       }
     }
+    const loopRestart = this.state.loopEnabled && this.state.loopA != null;
+    const useCountIn = this.state.countIn && !loopRestart && t <= 0.15 && dur > 0;
     this.resetEffects();
     this.setTimeAll(t);
+    if (useCountIn) {
+      // Start the elements silently right away (keeps the browser autoplay
+      // permission valid), keep gains at zero and schedule click/countdown UI.
+      this.state.countingIn = true;
+      this.state.countInLeft = this.timeSig;
+      this.applyGains(true);
+    }
     const elements = this.orderedNodes().map((n) => n.el);
     // Start all elements together. Calls are queued in the same task.
     const results = elements.map((el) => {
@@ -369,8 +405,12 @@ export class PlayerEngine {
       if (rejected && rejected.status === 'rejected') throw rejected.reason;
     } catch (err) {
       console.error('[player] play failed', err);
+      this.cancelCountInSchedule();
+      this.state.countingIn = false;
+      this.state.countInLeft = null;
       this.state.playing = false;
       this.state.error = 'Не удалось запустить воспроизведение';
+      this.applyGains(true);
       this.emit();
       return;
     }
@@ -378,13 +418,120 @@ export class PlayerEngine {
     this.state.playing = true;
     this.state.error = null;
     this.playStartedAt = performance.now();
-    this.startFrameLoop();
+    if (useCountIn) this.startCountIn(t);
+    else this.startFrameLoop();
     this.emit();
   }
 
+  setCountIn(enabled: boolean): void {
+    this.state.countIn = !!enabled;
+    try {
+      localStorage.setItem('f4c:countIn', enabled ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    this.emit();
+  }
+
+  private startCountIn(resumeAt: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    this.cancelCountInSchedule();
+    const token = ++this.countInToken;
+    const beats = Math.max(2, Math.min(6, this.timeSig));
+    const beatDur = 60 / (Math.max(20, this.bpm) * Math.max(0.25, this.state.tempo));
+    const startAt = ctx.currentTime + 0.09;
+    for (let i = 0; i < beats; i++) {
+      const accent = i === 0;
+      this.scheduleClick(startAt + i * beatDur, accent ? 1040 : 720, accent ? 0.42 : 0.3);
+      const timer = window.setTimeout(() => {
+        if (token !== this.countInToken || this.disposed) return;
+        this.state.countInLeft = beats - i;
+        this.emit();
+      }, Math.max(0, i * beatDur * 1000 - 20));
+      this.countInTimers.push(timer);
+    }
+    const done = window.setTimeout(() => {
+      if (token !== this.countInToken || this.disposed || !this.state.countingIn) return;
+      this.state.countingIn = false;
+      this.state.countInLeft = null;
+      this.countInTimers = [];
+      this.countInOscs = [];
+      // The elements were running silently from 0 during the count-in; rewind
+      // and clear the SoundTouch buffers before unmuting so the song starts at 0.
+      this.resetEffects();
+      this.setTimeAll(resumeAt);
+      this.applyGains(true);
+      this.state.playing = true;
+      this.playStartedAt = performance.now();
+      this.startFrameLoop();
+      this.emit();
+      this.emitFrame();
+    }, Math.ceil(beats * beatDur * 1000 + 40));
+    this.countInTimers.push(done);
+  }
+
+  private scheduleClick(at: number, freq: number, volume: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(volume, at + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.09);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.12);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          /* ignore */
+        }
+      };
+      this.countInOscs.push(osc);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private cancelCountInSchedule(): void {
+    this.countInToken += 1;
+    this.countInTimers.forEach((t) => window.clearTimeout(t));
+    this.countInTimers = [];
+    this.countInOscs.forEach((o) => {
+      try {
+        o.stop();
+        o.disconnect();
+      } catch {
+        /* ignore */
+      }
+    });
+    this.countInOscs = [];
+  }
+
+  private cancelCountIn(restoreGains = true): void {
+    const was = this.state.countingIn;
+    this.cancelCountInSchedule();
+    this.state.countingIn = false;
+    this.state.countInLeft = null;
+    if (was && restoreGains) this.applyGains(true);
+  }
+
   pause(): void {
-    if (!this.state.playing) return;
+    if (!this.state.playing && !this.state.countingIn) return;
+    const counting = this.state.countingIn;
+    if (counting) this.cancelCountIn(false);
     this.stopElements();
+    if (counting) {
+      this.setTimeAll(0);
+      this.applyGains(true);
+    }
     this.state.playing = false;
     this.stopFrameLoop();
     this.emitFrame();
@@ -423,12 +570,15 @@ export class PlayerEngine {
     if (this.disposed) return;
     const dur = this.getDuration();
     const t = clamp(target, 0, Math.max(0, dur > 0 ? dur - 0.02 : target));
-    const wasPlaying = keepPlaying ?? this.state.playing;
+    const counting = this.state.countingIn;
+    const wasPlaying = keepPlaying ?? (this.state.playing || counting);
+    if (counting) this.cancelCountIn(false);
     if (this.state.playing) {
       this.stopElements();
       this.stopFrameLoop();
       this.state.playing = false;
     }
+    if (counting) this.applyGains(true);
     this.setTimeAll(t);
     this.emitFrame();
     if (wasPlaying && this.state.ready) {
@@ -555,7 +705,7 @@ export class PlayerEngine {
       const node = this.nodes[stem];
       if (!node) continue;
       const active = !this.state.muted[stem] && (!solo || this.state.solo[stem]);
-      const target = active ? this.state.master * this.state.volumes[stem] : 0;
+      const target = this.state.countingIn ? 0 : active ? this.state.master * this.state.volumes[stem] : 0;
       try {
         node.gain.gain.cancelScheduledValues(now);
         if (immediate) node.gain.gain.setValueAtTime(target, now);
@@ -696,6 +846,7 @@ export class PlayerEngine {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelCountInSchedule();
     this.stopFrameLoop();
     this.listeners.clear();
     this.frameListeners.clear();

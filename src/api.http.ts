@@ -2,6 +2,7 @@
   ExportResult,
   Health,
   Job,
+  ReprocessOptions,
   Settings,
   SongDetail,
   SongSummary,
@@ -106,7 +107,7 @@ export const api = {
     request<SongDetail>(`/api/songs/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
   deleteSong: (id: string) =>
     request<{ ok: boolean }>(`/api/songs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  reprocessSong: (id: string, options?: { lyrics?: boolean; whisper_model?: string; language?: string }) =>
+  reprocessSong: (id: string, options?: ReprocessOptions) =>
     request<{ job: Job; song: SongDetail }>(`/api/songs/${encodeURIComponent(id)}/reprocess`, {
       method: 'POST',
       body: options || {},

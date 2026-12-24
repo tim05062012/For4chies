@@ -22,14 +22,32 @@ import java.util.Map;
 public final class DemucsSeparator {
     public static final int SAMPLE_RATE = 44100;
     public static final int N = 343980; // 7.8 seconds
-    private static final int OVERLAP = N / 4;
-    private static final int STRIDE = N - OVERLAP;
     private static final String[] SOURCES = {"drums", "bass", "other", "vocals"};
     private static final String[] FILE_NAMES = {"drums", "bass", "other", "vocals"};
 
     private DemucsSeparator() {}
 
+    private static void logPss(String stage) {
+        try {
+            long pssKb = android.os.Debug.getPss();
+            android.util.Log.i("F4CDemucs", stage + " pss=" + (pssKb / 1024) + "MB");
+        } catch (Throwable ignored) {}
+    }
+
     public static void separate(File originalWav, File stemsDir, File modelFile, Progress progress) throws Exception {
+        separate(originalWav, stemsDir, modelFile, "standard", progress);
+    }
+
+    /**
+     * @param quality "standard" (25% overlap, stride N/4) or "pro" (50% overlap, stride N/2).
+     *                Pro uses the same native memory as standard, but ~1.5x more chunks
+     *                (and therefore ~1.5x the inference time); the two-shift averaging of
+     *                the desktop engine is not used on Android to keep processing time sane.
+     */
+    public static void separate(File originalWav, File stemsDir, File modelFile, String quality, Progress progress) throws Exception {
+        final boolean pro = "pro".equals(quality);
+        final int overlap = pro ? N / 2 : N / 4;
+        final int stride = N - overlap;
         WavIO.Pcm16 pcm = WavIO.readPcm16(originalWav);
         if (pcm.sampleRate != SAMPLE_RATE || pcm.channels != 2) {
             throw new IOException("Ожидался WAV 44.1 кГц stereo");
@@ -37,11 +55,11 @@ public final class DemucsSeparator {
         final int total = pcm.frames;
         if (total < 1024) throw new IOException("Слишком короткий трек");
 
-        final int nChunks = Math.max(1, (total + STRIDE - 1) / STRIDE);
+        final int nChunks = Math.max(1, (total + stride - 1) / stride);
         float[] window = new float[N];
         for (int i = 0; i < N; i++) {
-            if (i < OVERLAP) window[i] = (float) i / OVERLAP;
-            else if (i >= N - OVERLAP) window[i] = (float) (N - 1 - i) / OVERLAP;
+            if (i < overlap) window[i] = (float) i / overlap;
+            else if (i >= N - overlap) window[i] = (float) (N - 1 - i) / overlap;
             else window[i] = 1f;
         }
 
@@ -58,18 +76,33 @@ public final class DemucsSeparator {
         }
 
         OrtEnvironment env = OrtEnvironment.getEnvironment();
-        OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
         int threads = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
+        OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
         opts.setIntraOpNumThreads(threads);
         opts.setInterOpNumThreads(1);
         opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+        // HTDemucs ONNX contains huge constant-expression subgraphs. With ConstantFolding enabled,
+        // ORT materializes them while creating the session: native heap grows past 4 GB on arm64
+        // phones and Android's LMK kills the process on 8 GB devices. Disabling only ConstantFolding
+        // keeps all other graph optimizations, finishes init at ~630 MB PSS and holds ~2.0-2.2 GB
+        // during inference (measured on Galaxy S20 Ultra, 8 GB RAM).
+        try {
+            opts.addConfigEntry("optimization.disable_specified_optimizers", "ConstantFolding");
+        } catch (Exception e) {
+            android.util.Log.w("F4CDemucs", "could not disable ConstantFolding: " + e.getMessage());
+        }
+        android.util.Log.i("F4CDemucs", "threads=" + threads + " quality=" + (pro ? "pro" : "standard") + " overlap=" + overlap + " chunks=" + nChunks + " opt=ALL_OPT ConstantFolding=off");
 
         if (progress != null) progress.onProgress(0.0, "Загрузка модели HTDemucs в память…");
+        logPss("before createSession");
+        // Also keep the graph optimization itself from stacking on top of the audio buffers.
+        System.gc();
         OrtSession session = env.createSession(modelFile.getAbsolutePath(), opts);
+        logPss("session created");
         try {
             if (progress != null) progress.onProgress(0.02, "Модель HTDemucs готова");
             for (int chunkIdx = 0; chunkIdx < nChunks; chunkIdx++) {
-                final int start = chunkIdx * STRIDE;
+                final int start = chunkIdx * stride;
                 final int clen = Math.min(N, total - start);
                 // Build channel-major [1, 2, N] input.
                 final short[] pcmShorts = pcm.samples;
@@ -110,6 +143,7 @@ public final class DemucsSeparator {
                 if (progress != null) {
                     progress.onProgress((chunkIdx + 1) / (double) nChunks, "Разделение на стемы… " + (chunkIdx + 1) + " / " + nChunks);
                 }
+                logPss("chunk " + (chunkIdx + 1) + "/" + nChunks + " done");
             }
         } finally {
             try { session.close(); } catch (Exception ignored) {}

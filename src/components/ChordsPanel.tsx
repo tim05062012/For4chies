@@ -1,7 +1,23 @@
-﻿import { useEffect, useMemo, useRef } from 'react';
-import { Activity, Guitar, Info, Music2, RefreshCw, Timer } from 'lucide-react';
-import type { Analysis } from '../types';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, Guitar, Info, LayoutGrid, ListMusic, Music2, RefreshCw, Timer } from 'lucide-react';
+import type { Analysis, ChordSource, ChordView } from '../types';
 import { formatTime, transposeChord, transposeKey } from '../utils';
+import SongsterrSheet from './SongsterrSheet';
+
+const SOURCE_LABELS: Record<string, string> = {
+  mix: 'весь микс',
+  other: 'гитара и клавиши',
+  bass: 'бас',
+  vocals: 'вокал',
+};
+
+function storedView(): ChordView {
+  try {
+    return localStorage.getItem('f4c:chordView') === 'songsterr' ? 'songsterr' : 'chords';
+  } catch {
+    return 'chords';
+  }
+}
 
 interface Props {
   analysis: Analysis | null;
@@ -27,6 +43,16 @@ export default function ChordsPanel({
   onSeek,
   onReprocess,
 }: Props) {
+  const [view, setView] = useState<ChordView>(storedView);
+  const changeView = (next: ChordView) => {
+    setView(next);
+    try {
+      localStorage.setItem('f4c:chordView', next);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const chords = analysis?.chords || [];
   const activeIndex = useMemo(() => {
     if (!chords.length) return -1;
@@ -69,9 +95,29 @@ export default function ChordsPanel({
   const progressInChord = current
     ? Math.max(0, Math.min(1, (currentTime - current.start) / Math.max(0.05, current.end - current.start)))
     : 0;
+  const source: ChordSource | string = analysis.chord_source || 'mix';
 
   return (
     <div className="chords-panel">
+      <div className="chord-view-switch" role="tablist" aria-label="Вид аккордов">
+        <button
+          className={view === 'chords' ? 'is-active' : ''}
+          onClick={() => changeView('chords')}
+          role="tab"
+          aria-selected={view === 'chords'}
+        >
+          <ListMusic size={15} /> Только аккорды
+        </button>
+        <button
+          className={view === 'songsterr' ? 'is-active' : ''}
+          onClick={() => changeView('songsterr')}
+          role="tab"
+          aria-selected={view === 'songsterr'}
+        >
+          <LayoutGrid size={15} /> Как в Songsterr
+        </button>
+      </div>
+
       <div className="now-card">
         <div className="now-card-top">
           <span className="eyebrow">
@@ -157,6 +203,21 @@ export default function ChordsPanel({
           <h3>В треке не найдено аккордов</h3>
           <p>Возможно, это ритм без гармонии или запись очень тихая. Попробуйте переобработать трек.</p>
         </div>
+      ) : view === 'songsterr' ? (
+        <div className="chord-list-section">
+          <div className="section-title-row">
+            <span className="section-title">Сетка аккордов по тактам</span>
+            <span className="section-hint">как в Songsterr · нажмите на долю</span>
+          </div>
+          <SongsterrSheet
+            analysis={analysis}
+            chords={chords}
+            duration={duration}
+            currentTime={currentTime}
+            semitones={semitones}
+            onSeek={onSeek}
+          />
+        </div>
       ) : (
         <div className="chord-list-section">
           <div className="section-title-row">
@@ -192,7 +253,8 @@ export default function ChordsPanel({
         <Info size={14} />
         <span>
           {analysis.chord_model}
-          {analysis.chord_fallback ? ' · резервный метод' : ''}. Аккорды транспонируются вместе с тональностью.
+          {analysis.chord_fallback ? ' · резервный метод' : ''}. Партия: {SOURCE_LABELS[source] || source}. Аккорды
+          транспонируются вместе с тональностью.
         </span>
       </div>
     </div>

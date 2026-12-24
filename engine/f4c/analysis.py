@@ -189,8 +189,12 @@ def _fallback_chords(audio_path: Path, duration: float) -> List[dict]:
 
 
 def analyze(audio_path: Path, duration: float, cfg: Optional[AppConfig] = None,
-            progress: Optional[Callable[[float, str], None]] = None) -> dict:
-    """Full musical analysis: BPM, beats/downbeats, key and chords."""
+            progress: Optional[Callable[[float, str], None]] = None,
+            source: str = "mix") -> dict:
+    """Full musical analysis: BPM, beats/downbeats, key and chords.
+
+    source records which part was analysed ("mix", "other", "bass" or "vocals").
+    """
     cfg = cfg or get_config()
     audio_path = Path(audio_path).resolve()
 
@@ -258,6 +262,7 @@ def analyze(audio_path: Path, duration: float, cfg: Optional[AppConfig] = None,
         "chord_count": len(chords),
         "chord_model": chord_model,
         "chord_fallback": chord_error is not None,
+        "chord_source": source,
         "analyzed_at": now_ts(),
     }
 

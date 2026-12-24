@@ -34,6 +34,8 @@ class ReprocessRequest(BaseModel):
     lyrics: Optional[bool] = None
     whisper_model: Optional[str] = None
     language: Optional[str] = None
+    separation_quality: Optional[str] = None
+    chord_source: Optional[str] = None
 
 
 class LyricsRequest(BaseModel):

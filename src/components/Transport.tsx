@@ -7,6 +7,7 @@ import {
   RotateCcw,
   SkipBack,
   SkipForward,
+  Timer,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -27,6 +28,7 @@ interface Props {
   onLoopB: () => void;
   onToggleLoop: () => void;
   onClearLoop: () => void;
+  onToggleCountIn: () => void;
 }
 
 export default function Transport({
@@ -43,6 +45,7 @@ export default function Transport({
   onLoopB,
   onToggleLoop,
   onClearLoop,
+  onToggleCountIn,
 }: Props) {
   const duration = state.duration || 0;
   const [scrub, setScrub] = useState<number | null>(null);
@@ -131,6 +134,25 @@ export default function Transport({
             <span className="transport-time-sep">/</span>
             <span className="transport-time-total">{formatTime(duration)}</span>
           </div>
+          <button
+            className={`chip-btn countin-toggle ${state.countIn ? 'is-on chip-btn--cyan' : ''}`}
+            onClick={onToggleCountIn}
+            title={
+              state.countIn
+                ? 'Обратный отсчёт включён: перед стартом с начала песни прозвучит 4 удара в темпе трека (нажмите, чтобы выключить)'
+                : 'Включить обратный отсчёт перед началом песни (4 удара в темпе трека)'
+            }
+            aria-pressed={state.countIn}
+          >
+            <Timer size={15} />
+            <span className="chip-btn-label">Отсчёт</span>
+          </button>
+          {state.countingIn && (
+            <div className="countin-badge" role="status" aria-live="assertive">
+              <span className="countin-num">{state.countInLeft ?? ''}</span>
+              <span className="countin-text">Отсчёт</span>
+            </div>
+          )}
         </div>
 
         <div className="transport-loop">

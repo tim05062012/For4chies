@@ -19,6 +19,8 @@ const DEFAULT_SETTINGS: Settings = {
   lyrics_language: 'auto',
   auto_lyrics: true,
   export_format: 'wav',
+  separation_quality: 'standard',
+  chord_source: 'mix',
 };
 
 function errorText(err: unknown): string {

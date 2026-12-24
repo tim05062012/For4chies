@@ -22,11 +22,21 @@ WHISPER_MODELS = {
     "small": {"repo": "Systran/faster-whisper-small", "size_mb": 484, "title": "Small — баланс"},
     "medium": {"repo": "Systran/faster-whisper-medium", "size_mb": 1530, "title": "Medium — качество"},
 }
+SEPARATION_QUALITIES = ("standard", "pro")
+CHORD_SOURCES = ("mix", "other", "bass", "vocals")
+CHORD_SOURCE_LABELS = {
+    "mix": "Весь микс",
+    "other": "Гитара и клавиши",
+    "bass": "Бас",
+    "vocals": "Вокал",
+}
 DEFAULT_SETTINGS = {
     "whisper_model": "small",
     "lyrics_language": "auto",
     "auto_lyrics": True,
     "export_format": "wav",
+    "separation_quality": "standard",
+    "chord_source": "mix",
 }
 
 

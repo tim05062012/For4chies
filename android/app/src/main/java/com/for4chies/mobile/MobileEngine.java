@@ -143,6 +143,8 @@ public final class MobileEngine {
             defaults.put("lyrics_language", "auto");
             defaults.put("auto_lyrics", true);
             defaults.put("export_format", "wav");
+            defaults.put("separation_quality", "standard");
+            defaults.put("chord_source", "mix");
             JSONObject stored = readJson(settingsFile);
             if (stored != null) {
                 java.util.Iterator<String> it = stored.keys();
@@ -166,7 +168,7 @@ public final class MobileEngine {
                 if (!meta.has("id")) meta.put("id", d.getName());
                 if ("processing".equals(meta.optString("status")) || "pending".equals(meta.optString("status"))) {
                     meta.put("status", "error");
-                    meta.put("error", "Обработка была прервана при закрытии приложения. Запустите разбор заново.");
+                    meta.put("error", "Обработка была прервана (не хватило памяти или приложение закрылось). Закройте лишние приложения и запустите разбор заново.");
                     writeJson(new File(d, "meta.json"), meta);
                 }
                 songs.put(meta.getString("id"), meta);
@@ -189,6 +191,14 @@ public final class MobileEngine {
                 if (patch.has("lyrics_language")) settings.put("lyrics_language", patch.optString("lyrics_language", "auto"));
                 if (patch.has("auto_lyrics")) settings.put("auto_lyrics", patch.optBoolean("auto_lyrics", true));
                 if (patch.has("export_format")) settings.put("export_format", "wav");
+                if (patch.has("separation_quality")) {
+                    String v = patch.optString("separation_quality", "standard");
+                    if (v.equals("standard") || v.equals("pro")) settings.put("separation_quality", v);
+                }
+                if (patch.has("chord_source")) {
+                    String v = patch.optString("chord_source", "mix");
+                    if (v.equals("mix") || v.equals("other") || v.equals("bass") || v.equals("vocals")) settings.put("chord_source", v);
+                }
                 writeJson(settingsFile, settings);
             } catch (Exception ignored) {}
             return copy(settings);
@@ -390,6 +400,12 @@ public final class MobileEngine {
             opts.put("whisper_model", wm);
             String lang = options != null && options.has("language") && !options.isNull("language") ? options.optString("language") : curSettings.optString("lyrics_language", "auto");
             opts.put("language", lang);
+            String quality = options != null && options.has("separation_quality") && !options.isNull("separation_quality")
+                    ? options.optString("separation_quality", "standard") : curSettings.optString("separation_quality", "standard");
+            opts.put("separation_quality", "pro".equals(quality) ? "pro" : "standard");
+            String source = options != null && options.has("chord_source") && !options.isNull("chord_source")
+                    ? options.optString("chord_source", "mix") : curSettings.optString("chord_source", "mix");
+            opts.put("chord_source", ("other".equals(source) || "bass".equals(source) || "vocals".equals(source)) ? source : "mix");
             synchronized (lock) {
                 meta.put("status", "processing");
                 meta.put("error", JSONObject.NULL);
@@ -592,6 +608,84 @@ public final class MobileEngine {
         }
     }
 
+    private void separateStems(String jobId, String songId, String quality, double startPct, double endPct, String sepLabel) throws Exception {
+        updateJob(jobId, startPct, "separation", sepLabel, "Проверка модели HTDemucs…");
+        File model = demucsModel();
+        double modelReady;
+        if (!(model.exists() && model.length() >= DEMUCS_MIN_BYTES)) {
+            final double dlStart = startPct;
+            final double dlEnd = Math.min(endPct, startPct + 6.0);
+            downloadFile(DEMUCS_URL, model, DEMUCS_MIN_BYTES, (fraction, message) ->
+                    updateJob(jobId, dlStart + (dlEnd - dlStart) * fraction, "separation", sepLabel, message));
+            modelReady = dlEnd;
+        } else {
+            modelReady = startPct;
+        }
+        final double sepFrom = modelReady;
+        DemucsSeparator.separate(originalFile(songId), stemsDir(songId), model, quality, (fraction, message) -> {
+            if (isCancelled(jobId)) throw new RuntimeException("cancelled");
+            updateJob(jobId, sepFrom + (endPct - sepFrom) * fraction, "separation", sepLabel, message);
+        });
+    }
+
+    private void analyzeTrack(String jobId, String songId, File wav, double duration, String source,
+                              String startMessage, double startPct, double endPct) {
+        try {
+            updateJob(jobId, startPct, "analysis", "Анализ трека: темп, тональность, аккорды", startMessage);
+            JSONObject analysis = Analysis.analyze(wav, duration, source);
+            synchronized (lock) {
+                JSONObject live = songs.get(songId);
+                if (live != null) { live.put("analysis", analysis); persist(live); }
+            }
+        } catch (Exception e) {
+            addWarning(songId, "Не удалось выполнить анализ аккордов и темпа: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
+        updateJob(jobId, endPct, "analysis", "Анализ трека завершён",
+                "mix".equals(source) ? "Аккорды и темп определены" : "Аккорды и темп определены по выбранной партии");
+    }
+
+    private void computeStemStats(String jobId, String songId, double pct, String sepLabel) throws Exception {
+        updateJob(jobId, pct, "separation", sepLabel, "Сохранение стемов…");
+        JSONObject stemPeaks = new JSONObject();
+        JSONObject stemStats = new JSONObject();
+        JSONArray stemList = new JSONArray();
+        for (String stem : STEMS) {
+            try {
+                WavIO.Pcm16 sp = WavIO.readPcm16(stemFile(songId, stem));
+                stemPeaks.put(stem, WavIO.computePeaks(sp.samples, sp.frames, sp.channels, 1400));
+                double sumSq = 0; int peak = 0;
+                for (int i = 0; i < sp.samples.length; i++) {
+                    int v = sp.samples[i];
+                    sumSq += (double) v * v;
+                    if (Math.abs(v) > peak) peak = Math.abs(v);
+                }
+                double rms = sp.samples.length > 0 ? Math.sqrt(sumSq / sp.samples.length) / 32768.0 : 0;
+                JSONObject st = new JSONObject();
+                st.put("rms", Math.round(rms * 1e6) / 1e6);
+                st.put("peak", Math.round((peak / 32768.0) * 1e5) / 1e5);
+                st.put("duration", Math.round((sp.frames / 44100.0) * 1000) / 1000.0);
+                stemStats.put(stem, st);
+                stemList.put(stem);
+                sp.samples = null;
+            } catch (Exception e) {
+                // Should not happen; still register the file if it exists.
+                if (stemFile(songId, stem).exists()) { stemList.put(stem); stemStats.put(stem, new JSONObject()); stemPeaks.put(stem, new JSONArray()); }
+            }
+        }
+        synchronized (lock) {
+            JSONObject live = songs.get(songId);
+            if (live != null) {
+                live.put("stems", stemList);
+                live.put("stem_stats", stemStats);
+                JSONObject peaks = live.optJSONObject("peaks");
+                if (peaks == null) { peaks = new JSONObject(); live.put("peaks", peaks); }
+                java.util.Iterator<String> it = stemPeaks.keys();
+                while (it.hasNext()) { String k = it.next(); peaks.put(k, stemPeaks.get(k)); }
+                persist(live);
+            }
+        }
+    }
+
     private void runProcessJob(String jobId) {
         JSONObject job = jobs.get(jobId);
         if (job == null) return;
@@ -623,100 +717,73 @@ public final class MobileEngine {
             }
             deleteRecursive(stemsDir(songId));
             double duration = meta.optDouble("duration", 0);
-            double wAnalysis = 24, wSep = 59, wLyrics = 17;
+            String quality = opts.optString("separation_quality", "standard");
+            if (!"pro".equals(quality)) quality = "standard";
+            String chordSource = opts.optString("chord_source", "mix");
+            if (!("other".equals(chordSource) || "bass".equals(chordSource) || "vocals".equals(chordSource))) chordSource = "mix";
+            boolean sepFirst = !"mix".equals(chordSource);
 
-            // 1. Analysis: tempo, key, chords.
-            try {
-                updateJob(jobId, 1, "analysis", "Анализ трека: темп, тональность, аккорды", "Определение темпа и долей…");
-                JSONObject analysis = Analysis.analyze(originalFile(songId), duration);
-                synchronized (lock) {
-                    JSONObject live = songs.get(songId);
-                    if (live != null) { live.put("analysis", analysis); persist(live); }
-                }
-            } catch (Exception e) {
-                addWarning(songId, "Не удалось выполнить анализ аккордов и темпа: " + e.getMessage());
-            }
-            if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
-            updateJob(jobId, wAnalysis, "analysis", "Анализ трека завершён", "Аккорды и темп определены");
+            final double analysisStart = sepFirst ? 67.0 : 1.0;
+            final double analysisEnd = sepFirst ? 90.0 : 24.0;
+            final double sepStart = sepFirst ? 0.5 : 24.5;
+            final double sepEnd = sepFirst ? 66.0 : 83.0;
+            final double statsPct = sepEnd + 0.5;
+            final double lyrStart = sepFirst ? 91.5 : 84.0;
+            final String sepLabel = "Разделение на стемы: вокал, ударные, бас, другое";
 
-            // 2. Stem separation (HTDemucs ONNX).
-            String sepLabel = "Разделение на стемы: вокал, ударные, бас, другое";
-            try {
-                updateJob(jobId, wAnalysis + 0.5, "separation", sepLabel, "Проверка модели HTDemucs…");
-                File model = demucsModel();
-                if (!(model.exists() && model.length() >= DEMUCS_MIN_BYTES)) {
-                    final double dlStart = wAnalysis + 0.5;
-                    final double dlEnd = wAnalysis + 6.5;
-                    downloadFile(DEMUCS_URL, model, DEMUCS_MIN_BYTES, (fraction, message) ->
-                            updateJob(jobId, dlStart + (dlEnd - dlStart) * fraction, "separation", sepLabel, message));
-                }
-                final double sepStart = wAnalysis + 6.5;
-                final double sepEnd = wAnalysis + wSep;
-                DemucsSeparator.separate(originalFile(songId), stemsDir(songId), model, (fraction, message) -> {
-                    if (isCancelled(jobId)) throw new RuntimeException("cancelled");
-                    updateJob(jobId, sepStart + (sepEnd - sepStart) * fraction, "separation", sepLabel, message);
-                });
-            } catch (Exception e) {
-                if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
-                String msg = "Не удалось разделить трек на стемы: " + (e.getMessage() == null ? e.toString() : e.getMessage());
-                synchronized (lock) {
-                    JSONObject live = songs.get(songId);
-                    if (live != null) {
-                        try { live.put("status", "error"); live.put("error", msg); persist(live); } catch (Exception ignored) {}
-                    }
-                }
-                finishJobError(jobId, msg);
-                return;
-            }
-
-            // Compute peaks and stats for stems.
-            updateJob(jobId, wAnalysis + wSep + 0.5, "separation", sepLabel, "Сохранение стемов…");
-            JSONObject stemPeaks = new JSONObject();
-            JSONObject stemStats = new JSONObject();
-            JSONArray stemList = new JSONArray();
-            for (String stem : STEMS) {
+            if (sepFirst) {
+                // Chords/tempo depend on a stem: separate first, then analyse that stem.
                 try {
-                    WavIO.Pcm16 sp = WavIO.readPcm16(stemFile(songId, stem));
-                    stemPeaks.put(stem, WavIO.computePeaks(sp.samples, sp.frames, sp.channels, 1400));
-                    double sumSq = 0; int peak = 0;
-                    for (int i = 0; i < sp.samples.length; i++) {
-                        int v = sp.samples[i];
-                        sumSq += (double) v * v;
-                        if (Math.abs(v) > peak) peak = Math.abs(v);
-                    }
-                    double rms = sp.samples.length > 0 ? Math.sqrt(sumSq / sp.samples.length) / 32768.0 : 0;
-                    JSONObject st = new JSONObject();
-                    st.put("rms", Math.round(rms * 1e6) / 1e6);
-                    st.put("peak", Math.round((peak / 32768.0) * 1e5) / 1e5);
-                    st.put("duration", Math.round((sp.frames / 44100.0) * 1000) / 1000.0);
-                    stemStats.put(stem, st);
-                    stemList.put(stem);
-                    sp.samples = null;
+                    separateStems(jobId, songId, quality, sepStart, sepEnd, sepLabel);
                 } catch (Exception e) {
-                    // Should not happen; still register the file if it exists.
-                    if (stemFile(songId, stem).exists()) { stemList.put(stem); stemStats.put(stem, new JSONObject()); stemPeaks.put(stem, new JSONArray()); }
+                    if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
+                    String msg = "Не удалось разделить трек на стемы: " + (e.getMessage() == null ? e.toString() : e.getMessage());
+                    synchronized (lock) {
+                        JSONObject live = songs.get(songId);
+                        if (live != null) {
+                            try { live.put("status", "error"); live.put("error", msg); persist(live); } catch (Exception ignored) {}
+                        }
+                    }
+                    finishJobError(jobId, msg);
+                    return;
                 }
-            }
-            synchronized (lock) {
-                JSONObject live = songs.get(songId);
-                if (live != null) {
-                    live.put("stems", stemList);
-                    live.put("stem_stats", stemStats);
-                    JSONObject peaks = live.optJSONObject("peaks");
-                    if (peaks == null) { peaks = new JSONObject(); live.put("peaks", peaks); }
-                    java.util.Iterator<String> it = stemPeaks.keys();
-                    while (it.hasNext()) { String k = it.next(); peaks.put(k, stemPeaks.get(k)); }
-                    persist(live);
+                computeStemStats(jobId, songId, statsPct, sepLabel);
+                if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
+                updateJob(jobId, sepEnd, "separation", "Стемы готовы", "Вокал, ударные, бас и другое разделены");
+
+                analyzeTrack(jobId, songId, stemFile(songId, chordSource), duration, chordSource,
+                        "Определение темпа и долей по выбранной партии…", analysisStart, analysisEnd);
+                if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
+            } else {
+                // 1. Analysis of the mix: tempo, key, chords.
+                analyzeTrack(jobId, songId, originalFile(songId), duration, "mix",
+                        "Определение темпа и долей…", analysisStart, analysisEnd);
+                if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
+
+                // 2. Stem separation (HTDemucs ONNX).
+                try {
+                    separateStems(jobId, songId, quality, sepStart, sepEnd, sepLabel);
+                } catch (Exception e) {
+                    if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
+                    String msg = "Не удалось разделить трек на стемы: " + (e.getMessage() == null ? e.toString() : e.getMessage());
+                    synchronized (lock) {
+                        JSONObject live = songs.get(songId);
+                        if (live != null) {
+                            try { live.put("status", "error"); live.put("error", msg); persist(live); } catch (Exception ignored) {}
+                        }
+                    }
+                    finishJobError(jobId, msg);
+                    return;
                 }
+                computeStemStats(jobId, songId, statsPct, sepLabel);
+                if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
+                updateJob(jobId, sepEnd, "separation", "Стемы готовы", "Вокал, ударные, бас и другое разделены");
             }
-            if (isCancelled(jobId)) { finishCancelled(jobId, songId); return; }
-            updateJob(jobId, wAnalysis + wSep, "separation", "Стемы готовы", "Вокал, ударные, бас и другое разделены");
 
             // 3. Lyrics.
             if (doLyrics) {
                 String lyrLabel = "Распознавание текста песни";
                 try {
-                    double lyrStart = wAnalysis + wSep + 0.5;
                     String wm = opts.optString("whisper_model", "base");
                     String lang = opts.optString("language", "auto");
                     JSONObject lyrics = transcribe(songId, wm, lang, (fraction, message) -> {

@@ -19,7 +19,7 @@ import {
 import { api } from '../api';
 import { PlayerEngine } from '../player';
 import type { EngineState, MixerState } from '../player';
-import type { Health, Job, Lyrics, Settings, SongDetail, StemId } from '../types';
+import type { Health, Job, Lyrics, ReprocessOptions, Settings, SongDetail, StemId } from '../types';
 import {
   formatDuration,
   formatTime,
@@ -31,7 +31,8 @@ import ChordStrip from './ChordStrip';
 import ChordsPanel from './ChordsPanel';
 import ExportModal from './ExportModal';
 import LyricsPanel from './LyricsPanel';
-import { ConfirmDialog, Modal, useToast } from './Overlay';
+import { Modal, useToast } from './Overlay';
+import ReprocessModal from './ReprocessModal';
 import StemTrack from './StemTrack';
 import { ErrorView, ProcessingView } from './StudioStates';
 import Transport from './Transport';
@@ -107,6 +108,9 @@ function defaultEngineState(duration: number): EngineState {
     effectsAvailable: true,
     error: null,
     duration,
+    countIn: false,
+    countingIn: false,
+    countInLeft: null,
   };
 }
 
@@ -291,6 +295,8 @@ export default function StudioView({
       songId: song.id,
       stems: song.stems,
       duration: song.duration,
+      bpm: song.analysis?.bpm_exact || song.analysis?.bpm || undefined,
+      timeSignature: song.analysis?.time_signature || undefined,
       tempo: prefs.tempo,
       pitch: prefs.pitch,
       master: prefs.master,
@@ -474,6 +480,11 @@ export default function StudioView({
 
   const handleToggleLoop = useCallback(() => engineRef.current?.toggleLoop(), []);
   const handleClearLoop = useCallback(() => engineRef.current?.clearLoop(), []);
+  const handleToggleCountIn = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    eng.setCountIn(!eng.getState().countIn);
+  }, []);
 
   const startLyrics = useCallback(async () => {
     if (lyricsJob) return;
@@ -491,16 +502,12 @@ export default function StudioView({
     }
   }, [lyricsJob, notify, settings.lyrics_language, settings.whisper_model, song.id]);
 
-  const confirmReprocess = async () => {
+  const confirmReprocess = async (options: ReprocessOptions) => {
     if (reprocessing) return;
     setReprocessing(true);
     try {
       engineRef.current?.pause();
-      const res = await api.reprocessSong(song.id, {
-        lyrics: settings.auto_lyrics,
-        whisper_model: settings.whisper_model,
-        language: settings.lyrics_language,
-      });
+      const res = await api.reprocessSong(song.id, options);
       setReprocessOpen(false);
       setLyricsJob(null);
       setWarningsDismissed(false);
@@ -508,7 +515,12 @@ export default function StudioView({
       onDetailPatched(res.song);
       restartDetailPolling();
       onSongChanged();
-      notify('info', 'Запущен повторный разбор трека', 'Аккорды, стемы и текст будут обновлены.');
+      const qualityLabel = options.separation_quality === 'pro' ? ' · стемы: профи' : '';
+      notify(
+        'info',
+        'Запущен повторный разбор трека',
+        `Аккорды, стемы${options.lyrics ? ' и текст' : ''} будут обновлены${qualityLabel}.`,
+      );
     } catch (err) {
       setReprocessOpen(false);
       notify('error', 'Не удалось запустить обработку', errorText(err));
@@ -557,15 +569,12 @@ export default function StudioView({
       <>
         <ErrorView song={song} onBack={onBack} onRetry={() => setReprocessOpen(true)} busy={reprocessing} />
         {reprocessOpen && (
-          <ConfirmDialog
-            title="Переобработать трек?"
-            message="For4chies заново выполнит анализ, разделение на стемы и распознавание текста. Это может занять несколько минут."
-            confirmLabel="Запустить разбор"
-            cancelLabel="Отмена"
-            danger={false}
+          <ReprocessModal
+            song={song}
+            settings={settings}
             busy={reprocessing}
+            onClose={() => !reprocessing && setReprocessOpen(false)}
             onConfirm={confirmReprocess}
-            onCancel={() => !reprocessing && setReprocessOpen(false)}
           />
         )}
       </>
@@ -823,20 +832,18 @@ export default function StudioView({
         onLoopB={handleLoopB}
         onToggleLoop={handleToggleLoop}
         onClearLoop={handleClearLoop}
+        onToggleCountIn={handleToggleCountIn}
       />
 
       {exportOpen && <ExportModal song={song} settings={settings} onClose={() => setExportOpen(false)} />}
       {renameOpen && <RenameModal song={song} onClose={() => setRenameOpen(false)} onSaved={onRenameSaved} />}
       {reprocessOpen && (
-        <ConfirmDialog
-          title="Переобработать трек?"
-          message="Трек будет заново проанализирован и разделён на стемы, а текст распознан заново. Текущие настройки микса и позиция не сохранятся."
-          confirmLabel="Запустить разбор"
-          cancelLabel="Отмена"
-          danger={false}
+        <ReprocessModal
+          song={song}
+          settings={settings}
           busy={reprocessing}
+          onClose={() => !reprocessing && setReprocessOpen(false)}
           onConfirm={confirmReprocess}
-          onCancel={() => !reprocessing && setReprocessOpen(false)}
         />
       )}
     </div>

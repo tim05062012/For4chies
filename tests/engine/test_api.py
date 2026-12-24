@@ -62,6 +62,40 @@ def test_health_and_auth(client: TestClient):
     r = client.get("/api/songs?token=testtoken")
     assert r.status_code == 200 and r.json() == {"songs": []}
 
+    headers = {"X-F4C-Token": "testtoken"}
+    r = client.get("/api/settings", headers=headers)
+    assert r.status_code == 200
+    s = r.json()
+    assert s["separation_quality"] == "standard" and s["chord_source"] == "mix"
+
+    r = client.patch(
+        "/api/settings",
+        json={"separation_quality": "pro", "chord_source": "bass"},
+        headers=headers,
+    )
+    assert r.status_code == 200
+    s = r.json()
+    assert s["separation_quality"] == "pro" and s["chord_source"] == "bass"
+
+    # Invalid values are ignored, keeping the previous valid settings.
+    r = client.patch(
+        "/api/settings",
+        json={"separation_quality": "ultra", "chord_source": "drums"},
+        headers=headers,
+    )
+    assert r.status_code == 200
+    s = r.json()
+    assert s["separation_quality"] == "pro" and s["chord_source"] == "bass"
+
+    r = client.patch(
+        "/api/settings",
+        json={"separation_quality": "standard", "chord_source": "mix"},
+        headers=headers,
+    )
+    assert r.status_code == 200
+    s = r.json()
+    assert s["separation_quality"] == "standard" and s["chord_source"] == "mix"
+
 
 def test_full_pipeline_upload_export_delete(client: TestClient, synthetic_wav: Path, tmp_path: Path):
     headers = {"X-F4C-Token": "testtoken"}
@@ -81,6 +115,7 @@ def test_full_pipeline_upload_export_delete(client: TestClient, synthetic_wav: P
 
     analysis = detail["analysis"]
     assert analysis["bpm"] == 120
+    assert analysis["chord_source"] == "mix"
     assert analysis["key"] in ("C", "Am", "G", "Em", "F", "Dm")
     chords = [c["chord"] for c in analysis["chords"]]
     assert chords[:4] == ["C", "G", "Am", "F"]
@@ -128,6 +163,30 @@ def test_full_pipeline_upload_export_delete(client: TestClient, synthetic_wav: P
     assert r.status_code == 200
     r = client.get(f"/api/songs/{song_id}", headers=headers)
     assert r.status_code == 404
+
+
+def test_reprocess_pro_stems_and_chord_source(client: TestClient, synthetic_wav: Path):
+    headers = {"X-F4C-Token": "testtoken"}
+    with open(synthetic_wav, "rb") as f:
+        r = client.post("/api/songs", files={"file": ("Synth Pop.wav", f, "audio/wav")}, headers=headers)
+    assert r.status_code == 201, r.text
+    song_id = r.json()["song"]["id"]
+    detail = _wait_song(client, song_id, headers)
+    assert detail["status"] == "ready", detail.get("error")
+    assert detail["analysis"]["chord_source"] == "mix"
+
+    r = client.post(
+        f"/api/songs/{song_id}/reprocess",
+        json={"lyrics": False, "separation_quality": "pro", "chord_source": "other"},
+        headers=headers,
+    )
+    assert r.status_code in (200, 202), r.text
+    detail = _wait_song(client, song_id, headers)
+    assert detail["status"] == "ready", detail.get("error")
+    assert detail["stems"] == ["vocals", "drums", "bass", "other"]
+    assert detail["analysis"]["chord_source"] == "other"
+    assert len(detail["analysis"]["chords"]) > 0
+    assert len(detail["analysis"]["beats"]) >= 8
 
 
 def test_upload_rejects_garbage(client: TestClient):

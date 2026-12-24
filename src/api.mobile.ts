@@ -3,6 +3,7 @@ import type {
   ExportResult,
   Health,
   Job,
+  ReprocessOptions,
   Settings,
   SongDetail,
   SongSummary,
@@ -207,10 +208,8 @@ export const mobileApi = {
     await Native.deleteSong({ id });
     return { ok: true };
   },
-  reprocessSong: (
-    id: string,
-    options?: { lyrics?: boolean; whisper_model?: string; language?: string },
-  ): Promise<{ job: Job; song: SongDetail }> => Native.reprocessSong({ id, ...(options || {}) }),
+  reprocessSong: (id: string, options?: ReprocessOptions): Promise<{ job: Job; song: SongDetail }> =>
+    Native.reprocessSong({ id, ...(options || {}) }),
   startLyrics: (id: string, options?: { model?: string; language?: string }): Promise<{ job: Job }> =>
     Native.startLyrics({ id, model: options?.model, language: options?.language }),
   getJob: (jobId: string): Promise<Job> => Native.getJob({ jobId }),
